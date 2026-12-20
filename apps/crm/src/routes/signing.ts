@@ -300,7 +300,7 @@ export async function onFullySigned(c: C, q: LoadedQuote, o: any, small = false)
     if (dep > 0 && !small && on(c, "invoices")) {
       depositInv = await createInvoice(db, { customerId: q.customer_id, propertyId: q.property_id, quoteId: q.id, jobId: job.id, kind: "deposit", taxRate: 0, status: "draft",
         lines: [{ name: `Deposit: ${q.deposit_pct}% of ${q.title} (applied to the final invoice)`, qty: 1, unit_cents: dep, taxable: false }] });
-      await approveAndSend({ env: c.env, settings: s, features: c.get("features") }, depositInv, base(c));
+      await approveAndSend({ env: c.env, settings: s, features: c.get("features"), origin: base(c) }, depositInv, base(c), { noAutopay: true });
     }
   }
   if (recurring.length && on(c, "service_plans")) {

@@ -121,7 +121,9 @@ export const firstName = (name: string | null | undefined) => String(name ?? "")
  * Approve and send an invoice. If the customer is on autopay, charge the saved card or bank now. A failure alerts the owner
  * (it shows on Payments and Today) and sends the customer a retry link.
  */
-export async function approveAndSend(x: Ctx, invoiceId: number, base: string) {
+/** opts.noAutopay: send it to the customer to pay themselves, even if they're on autopay (used for the deposit right after signing,
+ *  which the owner hasn't approved yet: nothing is charged without his tap). */
+export async function approveAndSend(x: Ctx, invoiceId: number, base: string, opts: { noAutopay?: boolean } = {}) {
   const db = x.env.DB;
   const inv = await first<any>(db, "SELECT * FROM invoices WHERE id = ?", invoiceId);
   if (!inv || inv.status === "void" || inv.status === "paid") return { sent: false };
@@ -132,7 +134,7 @@ export async function approveAndSend(x: Ctx, invoiceId: number, base: string) {
   const token = await customerToken(db, inv.customer_id);
   const link = `${base}/c/${token}/invoice/${invoiceId}`;
   let autopay: "none" | "paid" | "failed" = "none";
-  if (c?.autopay && t && t.balance > 0) {
+  if (c?.autopay && !opts.noAutopay && t && t.balance > 0) {
     const pm = await first<any>(db, "SELECT * FROM payment_methods WHERE customer_id = ? AND active = 1 ORDER BY id DESC LIMIT 1", inv.customer_id);
     if (pm) autopay = await chargeAutopay(x, inv, pm, t.balance, link);
   }

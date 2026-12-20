@@ -127,6 +127,18 @@ describe("customer link, signing and paying", () => {
     expect(await v.text()).toContain(sg.pdf_sha256.slice(0, 16));
     expect((await one("SELECT status FROM quotes WHERE id = ?", quoteId) as any).status).toBe("signed");
   });
+  it("signing never charges a saved card on its own: the deposit waits for the customer to pay", async () => {
+    const q: any = await one("SELECT id FROM quotes WHERE customer_id = (SELECT customer_id FROM customer_links WHERE token = 'demo-dana-whitfield-2026') AND status = 'sent' ORDER BY id LIMIT 1");
+    expect(q).toBeTruthy(); // Dana is on autopay
+    const opt: any = await one("SELECT id FROM quote_options WHERE quote_id = ? ORDER BY position LIMIT 1", q.id);
+    const t = "demo-dana-whitfield-2026";
+    const sent = await (await req(`/c/${t}/quote/${q.id}/code`, { form: {} }, false)).json() as any;
+    await req(`/c/${t}/quote/${q.id}/sign`, { form: { o: String(opt.id), consent: "1", typed_name: "Dana Whitfield", code: sent.demoCode } }, false);
+    const dep: any = await one("SELECT * FROM invoices WHERE quote_id = ? AND kind = 'deposit'", q.id);
+    expect(dep.status).toBe("sent");
+    expect(dep.paid_cents).toBe(0);
+    expect(await count("SELECT COUNT(*) FROM payments WHERE invoice_id = ?", dep.id)).toBe(0);
+  });
   it("pays an invoice from the customer page (test payment) and the books balance", async () => {
     const inv: any = await one("SELECT i.* FROM invoices i WHERE i.customer_id = (SELECT customer_id FROM customer_links WHERE token = ?) AND i.status = 'sent' ORDER BY i.id DESC LIMIT 1", token)
       ?? await one("SELECT i.*, (SELECT token FROM customer_links l WHERE l.customer_id = i.customer_id LIMIT 1) AS tk FROM invoices i WHERE status = 'sent' LIMIT 1");

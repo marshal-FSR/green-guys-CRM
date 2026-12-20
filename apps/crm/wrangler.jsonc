@@ -7,9 +7,9 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "rules": [{ "type": "Text", "globs": ["**/*.txt"], "fallthrough": true }],
-  "d1_databases": [{ "binding": "DB", "database_name": "green-guys-crm", "database_id": "REPLACE_AFTER_CREATE", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "green-guys-crm", "database_id": "f5c2e6e3-1e4d-4192-911b-975466cccd5b", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "green-guys-crm-files" }],
   "triggers": { "crons": ["0 * * * *"] },
-  "vars": { "DEMO_MODE": "on", "OWNER_EMAIL": "owner@greenguys.example" },
+  "vars": { "DEMO_MODE": "on", "OWNER_EMAIL": "owner@greenguys.example", "PUBLIC_URL": "https://green-guys-crm.marshal-e47.workers.dev" },
   "observability": { "enabled": true }
 }

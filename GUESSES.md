@@ -37,7 +37,7 @@ Where the build prompt didn't say, I picked a sensible default and wrote it here
 
 ## Signing and payments
 - **Signing code** is 6 digits, good for 15 minutes. In demo mode it's shown on screen instead of sent.
-- After a customer signs a quote with one-time work, the deposit invoice is created and shown to them right away (they just agreed to it). If they're on autopay, the deposit is charged then.
+- After a customer signs a quote with one-time work, the deposit invoice is created and shown to them right away (they just agreed to it), and they pay it themselves. It is never charged to a saved card automatically.
 - **Autopay** charges only when he approves each invoice, never on its own schedule.
 - **Without Stripe keys** every payment is a clearly labeled test ("Test payment: no money moved").
 - **Contract terms:** a plain 11-section template I wrote. **A Washington lawyer must read it before real use.** It is not legal advice.

@@ -10,7 +10,8 @@ import { isOn, ownerOf } from "./lib/features";
 import { whoIsSignedIn } from "./lib/auth";
 import { customerFromToken } from "./lib/links";
 import { first } from "./lib/db";
-import { loadFeatures, loadLabels, loadSettings, DEFAULTS } from "./lib/settings";
+import { loadFeatures, loadLabels, loadSettings, saveSetting, DEFAULTS } from "./lib/settings";
+import { loadSample } from "./lib/seed";
 import { plainPage } from "./ui/layout";
 import { html } from "./ui/html";
 import { coreRoutes } from "./routes/core";
@@ -35,6 +36,14 @@ import { nightly } from "./lib/nightly";
 
 export const app = new Hono<AppEnv>();
 
+/** A fresh demo fills itself with the Seattle sample once (on the first visit or the first hourly run). Wipe keeps it empty. */
+async function autoLoadSample(env: Env, settings: Awaited<ReturnType<typeof loadSettings>>) {
+  if (!isDemo(env) || settings.demo.autoLoaded) return false;
+  await saveSetting(env.DB, "demo", { ...settings.demo, autoLoaded: new Date().toISOString() });
+  if (!(await first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM customers"))?.n) await loadSample(env.DB);
+  return true;
+}
+
 app.use("*", secureHeaders({ xFrameOptions: "SAMEORIGIN", referrerPolicy: "strict-origin-when-cross-origin", crossOriginResourcePolicy: false, crossOriginOpenerPolicy: false }));
 
 /** Paths anyone can open without the owner login. Customer pages are protected by their private link instead. */
@@ -48,7 +57,8 @@ app.use("*", async (c, next) => {
     c.set("settings", DEFAULTS); c.set("features", {}); c.set("labels", {}); c.set("owner", false); c.set("staffId", null); c.set("lang", "en");
     return next();
   }
-  const [settings, features, labels] = await Promise.all([loadSettings(c.env.DB), loadFeatures(c.env.DB), loadLabels(c.env.DB)]);
+  let [settings, features, labels] = await Promise.all([loadSettings(c.env.DB), loadFeatures(c.env.DB), loadLabels(c.env.DB)]);
+  if (isDemo(c.env) && !settings.demo.autoLoaded && (await autoLoadSample(c.env, settings))) settings = await loadSettings(c.env.DB);
   c.set("settings", settings); c.set("features", features); c.set("labels", labels);
   const who = await whoIsSignedIn(c);
   const owner = who.owner;
@@ -108,6 +118,9 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(nightly(env, new Date(event.scheduledTime)));
+    ctx.waitUntil((async () => {
+      await autoLoadSample(env, await loadSettings(env.DB));
+      await nightly(env, new Date(event.scheduledTime));
+    })());
   },
 };

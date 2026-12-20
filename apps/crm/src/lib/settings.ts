@@ -16,7 +16,7 @@ export type AllSettings = {
   menu: { order: string[]; hidden: string[] };
   homeCards: string[];
   quietHours: { start: number; end: number };
-  demo: { simulateRain: boolean; loadedAt: string | null };
+  demo: { simulateRain: boolean; loadedAt: string | null; autoLoaded?: string | null };
   ownerEmail: string | null;
   autoInvoiceOnFinish: boolean;
 };
