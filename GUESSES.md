@@ -52,8 +52,8 @@ Where the build prompt didn't say, I picked a sensible default and wrote it here
 - **Weather** comes from Open-Meteo (free, no key). The demo also has a "simulate rain" switch so the rain check can be shown any day.
 
 ## Budget, pricing and job costing
-- **The starter budget is made up.** Two people at $24 and $20 an hour, 28% on top of wages for taxes and insurance, 25% of paid hours not billable (driving, loading, rain), a truck, trailer and mowers, about $21,000 of overhead and a 12% profit goal. It works out to about $84 per person-hour to sell and $74 to break even. His real numbers replace it on the Budget page; until then every "below break-even" flag is measured against a guess.
-- **Overhead is spread the LMN way by default:** set markups on materials (10%), equipment (25%) and subcontractors (5%), and labor carries the rest. The Budget page can switch to "all on labor hours" or "one markup on everything".
+- **The starter budget is made up.** One person in the field (the owner) at $30 an hour for 1,800 hours, 18% on top of wages for taxes and insurance, 25% of paid hours not billable (driving, loading, rain), $16,500 a year of truck, trailer, mowers, fuel and repairs, $18,000 of materials, $22,500 of overhead, a 12% profit goal and a $140,000 sales goal. It works out to about $84 per person-hour to sell and $74 to break even. His real numbers replace it on the Budget page; until then every "below break-even" flag is measured against a guess.
+- **Overhead is spread the LMN way by default:** set markups on materials (15%), equipment (25%) and subcontractors (10%), and labor carries the rest. The Budget page can switch to "all on labor hours" or "one markup on everything".
 - **Profit is a share of the price,** not a markup on cost: price = break-even ÷ (1 − profit %).
 - **"Typical" ranges on the budget checks** (labor 25 to 40% of sales, equipment 6 to 15%, overhead 12 to 30%, unbillable time 10 to 30%) are common landscaping rules of thumb, not his numbers.
 - **When the budget is on it sets the crew-hour price** used by new quotes. Old quotes and signed work never change.
@@ -65,7 +65,7 @@ Where the build prompt didn't say, I picked a sensible default and wrote it here
 - **Add-on prices shown to customers** are estimates from the measured lawn and bed sizes, labeled "about". Asking for one makes a request; he sends the real quote.
 - **Seasonal picks** by month (aeration in spring and fall, cleanups in fall, and so on) are my guesses for Seattle.
 - **Short service descriptions** are written by me when he hasn't typed one in the price book.
-- **Moving a visit** is a request he approves, allowed up to 14 days out and not on the day itself.
+- **Moving a visit** is a request he approves. Customers can pick any day after today, up to 60 days out.
 
 ## Reports and Ask Claude
 - **The "what to do next" list** uses fixed rules of thumb I picked (for example: winning 70% or more of quotes suggests prices are low; under 55% booked suggests selling add-ons).
