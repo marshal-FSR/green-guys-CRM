@@ -14,6 +14,7 @@ import { STARTER_BUDGET, budgetVsActual, cleanBudget, computeBudget, expressBudg
 import { activate, listBudgets, parseBudget, saveBudget, unitBudgetPrice } from "../lib/budget-store";
 import { loadQuote, recurringLabel } from "../lib/quotes";
 import { on } from "./core";
+import { yearFractionWithData } from "../lib/snapshot";
 
 const whole = (c: number) => fmt(Math.round(c / 100) * 100).replace(/\.00$/, "");
 const dollars = (c: number) => (c / 100).toString();
@@ -75,7 +76,7 @@ export function budgetRoutes(app: Hono<AppEnv>) {
     const row = all_.find((b) => String(b.id) === c.req.query("id")) ?? all_[0];
     const b = parseBudget(row), k = computeBudget(b), r = k.rates, checks = healthChecks(k), crew = c.get("settings").business.crewSize;
     const blanks = (have: number, extra: number) => Array.from({ length: have + extra }, (_, i) => i);
-    const frac = (() => { const t = seattleToday(); if (Number(t.slice(0, 4)) !== row.year) return Number(t.slice(0, 4)) > row.year ? 1 : 0; return (Date.parse(`${t}T12:00:00Z`) - Date.parse(`${row.year}-01-01T00:00:00Z`)) / (365 * 86400000); })();
+    const frac = await yearFractionWithData(db, row.year, seattleToday());
     const va = budgetVsActual(k, await actuals(c, row.year), frac);
     const icon = { good: "✅", watch: "👀", fix: "🚩" } as const;
     return page(c, "Budget", html`<div class="spread"><h1 class="mb0">Budget ${row.year}</h1>${row.status === "active" ? html`<span class="pill green">Sets your prices</span>` : html`<span class="pill amber">Draft: not used for prices</span>`}</div>
@@ -89,7 +90,7 @@ ${all_.length > 1 ? html`<p class="row">${all_.map((x) => html`<a class="btn sma
 <div class="card"><h2 class="mt0">Where each sales dollar goes</h2>${dollarBar(k)}</div>
 <div class="card"><h2 class="mt0">Checks</h2>${checks.map((x) => html`<div class="check-row ${x.level}"><span aria-hidden="true">${icon[x.level]}</span><div><strong>${x.title}</strong><br><span class="muted">${x.text}</span></div></div>`)}</div>
 <div class="card"><h2 class="mt0">Budget against this year so far</h2><table><tr><th></th><th class="num">Budget to date</th><th class="num">Actual</th><th class="num"></th></tr>${va.rows.map((x) => html`<tr><td>${x.label}</td><td class="num">${x.unit === "money" ? whole(x.budget) : `${x.budget.toLocaleString()} h`}</td><td class="num">${x.unit === "money" ? whole(x.actual) : `${x.actual.toLocaleString()} h`}</td><td class="num"><span class="pill ${x.good ? "green" : "amber"}">${x.diffPct > 0 ? "+" : ""}${x.diffPct}%</span></td></tr>`)}</table>
-<p class="muted mb0">${va.salesPerBillableHourCents ? html`You're bringing in ${fmt(va.salesPerBillableHourCents)} per billable hour; the budget needs ${fmt(r.sellHourCents)} plus materials. ` : ""}Actuals come from payments received, timed visits and materials logged. <a href="/reports">Full reports</a></p></div>
+<p class="muted mb0">${va.salesPerBillableHourCents ? html`You're bringing in ${fmt(va.salesPerBillableHourCents)} per billable hour; the budget needs ${fmt(r.sellHourCents)} plus materials. ` : ""}Actuals come from payments received, timed visits and materials logged, counted from the first payment the CRM recorded this year. <a href="/reports">Full reports</a></p></div>
 <div class="row" style="margin-bottom:1rem"><a class="btn primary" href="/budget/prices">Check my price book against this budget</a>${row.status !== "active" ? html`<form method="post" action="/budget/${row.id}/activate"><button class="btn leaf">Use this budget for prices</button></form>` : ""}<form method="post" action="/budget/${row.id}/copy"><button class="btn">Copy to ${row.year + 1}</button></form></div>
 
 <form method="post" action="/budget/${row.id}/save"><h2>Change the budget</h2>

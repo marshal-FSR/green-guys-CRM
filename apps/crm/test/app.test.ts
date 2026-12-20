@@ -232,6 +232,17 @@ describe("clocking in to tasks and job costing", () => {
   });
 });
 
+describe("reports dashboard and insights", () => {
+  it("shows what to do next, the charts, and the numbers behind them", async () => {
+    const h = await text("/reports");
+    for (const t of ["What to do next", "Money collected, last 12 months", "Hours on site, last 8 weeks", "Quotes, last 90 days", "Money you're owed", "See the numbers", "Where you under-quote"]) expect(h, t).toContain(t);
+    expect(h).toContain('class="chart"');
+  });
+  it("the Today page leads with what's worth attention", async () => {
+    expect(await text("/")).toContain("Worth your attention");
+  });
+});
+
 describe("customer link, signing and paying", () => {
   let token = "", quoteId = 0;
   it("the customer page opens without a password; a made-up link doesn't", async () => {

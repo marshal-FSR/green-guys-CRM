@@ -96,7 +96,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "budget", group: MONEY, name: "Budget and budget pricing", description: "A yearly budget (crew, equipment, materials, overhead, profit goal) that works out your hourly price and checks every quote and price against it, step by step.", defaultOn: true,
     pages: ["/budget", "/budget/*", "/quotes/:id/pricing", "/quotes/:id/pricing/*"] },
   { key: "reports", group: MONEY, name: "Reports", description: "Revenue, signed vs quoted, monthly recurring revenue, where he under-quotes, margins, unpaid total.", defaultOn: true,
-    pages: ["/reports", "/reports/*"] },
+    pages: ["/reports", "/reports/*"], cards: ["insights"] },
 
   // 6. Customer page
   { key: "customer_page", group: CPAGE, name: "Customer page", description: "Private link (no password): see, sign, pay, autopay, photos, request work, ask to skip.", defaultOn: true,

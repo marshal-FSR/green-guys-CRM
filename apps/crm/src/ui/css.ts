@@ -158,6 +158,20 @@ td.num,th.num{text-align:right;white-space:nowrap}
 .clock-row{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.7rem .6rem;border-top:1px solid #f0ebe2;border-radius:10px}
 .clock-row.on{background:#e9f4e4}.clock-row .btn{min-width:6.5rem}
 .card.bad-edge{border-left:5px solid #a33b25}.card.good-edge{border-left:5px solid var(--leaf)}
+.chart{margin:0}
+.chart .plot{position:relative;display:flex;align-items:flex-end;gap:2px;height:170px;border-bottom:1px solid #d9d2c5;padding-top:1.4rem}
+.chart .bcol{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;min-width:0}
+.chart .bar{position:relative;width:62%;max-width:46px;background:var(--green);border-radius:4px 4px 0 0}
+.chart .bcol:hover .bar{opacity:.82}
+.chart .bar b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-size:.72rem;font-weight:650;white-space:nowrap;color:var(--ink);padding-bottom:2px}
+.chart .bcol:last-child .bar b{left:auto;right:0;transform:none}
+.chart .target{position:absolute;left:0;right:0;border-top:2px dashed #1d2521;height:0;pointer-events:none}
+.chart .target span{position:absolute;left:0;bottom:3px;font-size:.72rem;color:#5d6a63;background:rgba(255,255,255,.85);padding:0 .2rem}
+.chart .axis{display:flex;gap:2px;margin-top:.25rem}.chart .axis span{flex:1;text-align:center;font-size:.68rem;color:#5d6a63;min-width:0;overflow:hidden;white-space:nowrap}
+.nums{margin-top:.4rem;font-size:.9rem}.nums summary{font-weight:500;color:#5d6a63}
+.rb{display:grid;grid-template-columns:minmax(7rem,38%) 1fr auto;gap:.6rem;align-items:center;padding:.4rem 0}
+.rb-t{background:#efeae0;border-radius:4px;height:14px;overflow:hidden}.rb-t span{display:block;height:100%;background:var(--green);border-radius:0 4px 4px 0}
+.rb-v{font-weight:700;min-width:2rem;text-align:right}.rb-l{font-size:.92rem}
 .todo{border-left:5px solid var(--leaf)}
 .todo-row{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.6rem 0;border-top:1px solid #f0ebe2;text-decoration:none;color:inherit;font-weight:600}
 .allset{background:#e9f4e4;color:#25652f;border-radius:12px;padding:.7rem 1rem;font-weight:600}
