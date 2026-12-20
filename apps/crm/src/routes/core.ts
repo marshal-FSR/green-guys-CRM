@@ -23,8 +23,8 @@ import leafletJs from "../vendor/leaflet.js.txt";
 // @ts-ignore text module
 import leafletCss from "../vendor/leaflet.css.txt";
 
-const b64bytes = (b64: string) => { const bin = atob(b64.trim()); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
-let fontCache: Uint8Array | null = null;
+const b64bytes = (b64: string): Uint8Array<ArrayBuffer> => { const bin = atob(b64.trim()); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+let fontCache: Uint8Array<ArrayBuffer> | null = null;
 
 export const niceDate = (d: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" }) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 export const x = (c: C) => ({ env: c.env, settings: c.get("settings"), features: c.get("features") });

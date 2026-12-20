@@ -1,0 +1,15 @@
+{
+  // Green Guys CRM. Secrets (OWNER_PASSWORD, Stripe, Resend, Twilio) are set with
+  // `wrangler secret put NAME` and never stored in this file or the repo.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "green-guys-crm",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Text", "globs": ["**/*.txt"], "fallthrough": true }],
+  "d1_databases": [{ "binding": "DB", "database_name": "green-guys-crm", "database_id": "REPLACE_AFTER_CREATE", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "green-guys-crm-files" }],
+  "triggers": { "crons": ["0 * * * *"] },
+  "vars": { "DEMO_MODE": "on", "OWNER_EMAIL": "owner@greenguys.example" },
+  "observability": { "enabled": true }
+}

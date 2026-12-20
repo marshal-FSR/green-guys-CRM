@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS quotes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, property_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT 'Landscaping quote',
   status TEXT NOT NULL DEFAULT 'draft', chosen_option_id INTEGER, stage_key TEXT NOT NULL DEFAULT 'quote_sent', stage_changed_at TEXT NOT NULL DEFAULT (datetime('now')),
   deposit_pct REAL NOT NULL DEFAULT 0, terms_version_id INTEGER, parent_quote_id INTEGER, kind TEXT NOT NULL DEFAULT 'quote',
-  sent_at TEXT, opened_at TEXT, signed_at TEXT, expires_at TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  plan_id INTEGER, sent_at TEXT, opened_at TEXT, signed_at TEXT, expires_at TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS quotes_customer ON quotes(customer_id);
 CREATE TABLE IF NOT EXISTS quote_options (id INTEGER PRIMARY KEY AUTOINCREMENT, quote_id INTEGER NOT NULL, tier TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, blurb TEXT);
 CREATE TABLE IF NOT EXISTS quote_lines (
