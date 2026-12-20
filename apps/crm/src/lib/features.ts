@@ -97,6 +97,8 @@ export const FEATURES: FeatureDef[] = [
     pages: ["/budget", "/budget/*", "/quotes/:id/pricing", "/quotes/:id/pricing/*"] },
   { key: "reports", group: MONEY, name: "Reports", description: "Revenue, signed vs quoted, monthly recurring revenue, where he under-quotes, margins, unpaid total.", defaultOn: true,
     pages: ["/reports", "/reports/*"], cards: ["insights"] },
+  { key: "ask_claude", group: MONEY, name: "Ask Claude", description: "Ask a question in plain words and get advice based on your own numbers: budget, prices, real time on site and job costing. It reads totals, never customer names or contact details, and it only suggests.", defaultOn: true, needs: "Needs a Claude key from Anthropic", needsEnv: ["ANTHROPIC_API_KEY"], dependsOn: ["reports"],
+    pages: ["/ask", "/ask/*"] },
 
   // 6. Customer page
   { key: "customer_page", group: CPAGE, name: "Customer page", description: "Private link (no password): see, sign, pay, autopay, photos, request work, ask to skip.", defaultOn: true,

@@ -21,6 +21,11 @@ The demo runs at https://green-guys-crm.marshal-e47.workers.dev with sample Seat
 | Service plans | Weekly / every 2 weeks / monthly by month (Seattle season preset), per-visit or flat monthly billing, skips and pauses, renewals |
 | Jobs | One-time work with days on the schedule, materials, dump fees, deposit and final invoice, real profit |
 | Money | Invoices (per visit, monthly roll-up, deposit + final), Washington sales tax by address, Stripe card and bank payments, autopay, refunds, reports |
+| Budget and pricing | A yearly budget (people, wages, equipment, overhead, profit goal) works out what an hour must sell for and the break-even. It checks every price-book price and walks each quote step by step: labor, equipment, materials, overhead, break-even, profit, price |
+| Job costing | The crew taps the line item they're on; after the work two quick questions; estimate against actual; the CRM learns real times and suggests them for the price book |
+| Reports | "What to do next" suggestions with a button each, then charts: money collected, hours on site, quotes, money owed |
+| Ask Claude | A question box that answers from the CRM's own numbers. Needs an Anthropic key (Settings → Connections). Sends totals only, never customer names or contact details; it advises and changes nothing |
+| Customer page | One private link per customer: to-do list, schedule with calendar feed, move or skip a visit, add-on services with prices, billing, account details, thumbs up or down after each visit, refer a friend |
 | Messages | Outbox (everything waits for his OK), inbox, templates, quiet hours |
 | Make it yours | Features, Customize (rename anything, reorder the menu, home cards, custom fields, pipeline stages), Brand, Business settings, contract terms, data import/export and backups |
 | Off until needed | Email and text sending, chemical log, irrigation, reviews and referrals, equipment, inventory, crew logins with a time clock, snow mode, Spanish customer pages, QuickBooks export, two-step login, card fee |
@@ -48,9 +53,11 @@ Note for the demo account: its Cloudflare token can deploy the Worker and set se
 
 1. Stripe account and live keys (Settings → Connections shows the steps and the webhook address).
 2. An email sender with his own domain (Resend), and optionally a Seattle text number (Twilio, needs carrier registration).
-3. His logo and colors (Settings → Brand) and his real prices (Price book).
-4. Contract terms read by a Washington lawyer (Settings → Contract terms).
-5. A custom domain, his own Cloudflare account, and this GitHub repo shared with or transferred to him.
-6. Settings → Data → **Wipe sample data**, then set `DEMO_MODE` to `off` in `apps/crm/wrangler.jsonc` and deploy.
+3. His real budget (Budget page: nine questions to start) so prices come from his costs, not the starter numbers.
+4. His logo and colors (Settings → Brand) and his real prices (Price book).
+5. Contract terms read by a Washington lawyer (Settings → Contract terms).
+6. A custom domain, his own Cloudflare account, and this GitHub repo shared with or transferred to him.
+7. Optional: an Anthropic key for Ask Claude (`wrangler secret put ANTHROPIC_API_KEY`).
+8. Settings → Data → **Wipe sample data**, then set `DEMO_MODE` to `off` in `apps/crm/wrangler.jsonc` and deploy.
 
 Where I had to guess (prices, hours, rain rule, deposit and more), it's written down in `GUESSES.md`.

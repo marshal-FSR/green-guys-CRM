@@ -24,7 +24,7 @@ export const snapshotFor = (c: C) => takeSnapshot(c.env.DB, c.get("settings"), {
 export async function insightsCard(c: C): Promise<Html> {
   const top = buildInsights(await snapshotFor(c)).filter((i) => i.level !== "good").slice(0, 3);
   if (!top.length) return html``;
-  return html`<div class="card"><div class="spread"><h2 class="mb0">Worth your attention</h2><a href="/reports">All reports</a></div>${insightList(top)}</div>`;
+  return html`<div class="card"><div class="spread"><h2 class="mb0">Worth your attention</h2><a href="/reports">All reports</a></div>${insightList(top)}${on(c, "ask_claude") ? html`<p class="mb0" style="margin-top:.6rem"><a href="/ask">✨ Ask Claude about your numbers</a></p>` : ""}</div>`;
 }
 
 export function reportRoutes(app: Hono<AppEnv>) {

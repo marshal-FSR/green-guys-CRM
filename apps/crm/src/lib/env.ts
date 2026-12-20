@@ -13,6 +13,8 @@ export type Env = {
   TWILIO_TOKEN?: string;
   TWILIO_FROM?: string;
   GOOGLE_ROUTES_KEY?: string;
+  /** Turns on Ask Claude. A Cloudflare secret, never in the repo. */
+  ANTHROPIC_API_KEY?: string;
   /** The CRM's web address, for links in messages sent by the nightly jobs. */
   PUBLIC_URL?: string;
 };

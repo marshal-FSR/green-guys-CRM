@@ -157,6 +157,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 @media (min-width:900px){.rows5 .r{grid-template-columns:2fr 1fr 1fr 1fr 1fr}.rows5 .r label:first-child{grid-column:auto}}
 .clock-row{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.7rem .6rem;border-top:1px solid #f0ebe2;border-radius:10px}
 .clock-row.on{background:#e9f4e4}.clock-row .btn{min-width:6.5rem}
+.answer p{margin:.5rem 0}.answer ul{margin:.4rem 0;padding-left:1.2rem}.answer li{margin:.3rem 0}.answer{font-size:1.05rem;line-height:1.5}
 .card.bad-edge{border-left:5px solid #a33b25}.card.good-edge{border-left:5px solid var(--leaf)}
 .chart{margin:0}
 .chart .plot{position:relative;display:flex;align-items:flex-end;gap:2px;height:170px;border-bottom:1px solid #d9d2c5;padding-top:1.4rem}

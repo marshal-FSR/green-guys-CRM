@@ -12,6 +12,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "hono": "^4.13.27",
     "pdf-lib": "^1.17.1"
   },

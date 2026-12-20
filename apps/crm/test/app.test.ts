@@ -2,7 +2,7 @@
  * The whole app, end to end, against a real local database and file store (the same engine Cloudflare runs).
  * Covers the demo path: login, sample data, the customer link, signing, paying, autopay, feature switches, renaming.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { getPlatformProxy } from "wrangler";
 import { app } from "../src/index";
@@ -240,6 +240,87 @@ describe("reports dashboard and insights", () => {
   });
   it("the Today page leads with what's worth attention", async () => {
     expect(await text("/")).toContain("Worth your attention");
+  });
+});
+
+describe("Ask Claude", () => {
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+  const message = (textOut: string, stop = "end_turn") => ({ id: "msg_test", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: textOut }], stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } });
+
+  it("without a key it says so in plain words and still shows the CRM's own advice", async () => {
+    const h = await text("/ask");
+    for (const t of ["Ask Claude", "Not connected yet", "Settings, Connections", "What does Claude see?"]) expect(h, t).toContain(t);
+    expect(h).toContain('class="check-row');
+    const r = await req("/ask", { form: { q: "Where am I losing money?" } });
+    expect(r.headers.get("location")).toBe("/ask?err=no_key");
+    expect(await text("/settings/connections")).toContain("wrangler secret put ANTHROPIC_API_KEY");
+    expect(await text("/")).toContain('href="/ask"');
+  });
+  it("remembers notes for Claude and forgets them when asked", async () => {
+    await req("/ask/notes", { form: { note: "We don't work Sundays" } });
+    const n: any = await one("SELECT id FROM ask_log WHERE source = 'note'");
+    expect(await text("/ask")).toContain("We don&#39;t work Sundays");
+    await req(`/ask/notes/${n.id}/delete`, { form: {} });
+    expect(await count("SELECT COUNT(*) FROM ask_log WHERE source = 'note'")).toBe(0);
+  });
+  it("with a key: sends totals (no customer details), saves the answer and turns page names into buttons", async () => {
+    await req("/ask/notes", { form: { note: "Hiring a second person in March" } });
+    const sent: any[] = [];
+    vi.stubGlobal("fetch", async (url: any, init: any) => { sent.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(init.body) }); return reply(message("Mowing runs long.\n\n- Raise the time on /price-book\n- Then check /budget/prices <b>today</b>")); });
+    env.ANTHROPIC_API_KEY = "test-key";
+    try {
+      const r = await req("/ask", { form: { q: "Where am I losing money?" } });
+      const loc = r.headers.get("location")!;
+      expect(loc).toMatch(/^\/ask\?a=\d+$/);
+      expect(sent.length).toBe(1);
+      const { url, headers, body } = sent[0];
+      expect(url).toContain("api.anthropic.com/v1/messages");
+      expect(headers.get("authorization")).toBe("Bearer test-key");
+      expect(body.model).toBe("claude-opus-5-5");
+      expect(body.thinking).toBeUndefined();
+      expect(body.system).toContain("Green Guys");
+      const said = JSON.stringify(body);
+      expect(said).toContain("Where am I losing money?");
+      expect(said).toContain("Hiring a second person in March");
+      expect(said).toContain("priceBook");
+      // Nothing personal leaves the CRM.
+      const people: any[] = (await env.DB.prepare("SELECT c.name, k.phone, k.email, p.address, p.gate_code FROM customers c LEFT JOIN contacts k ON k.customer_id = c.id LEFT JOIN properties p ON p.customer_id = c.id").all()).results;
+      expect(people.length).toBeGreaterThan(5);
+      for (const p of people) for (const v of [p.name, p.phone, p.email, p.address, p.gate_code]) if (v && String(v).length >= 4) expect(said, `leaked ${v}`).not.toContain(String(v));
+      const h = await text(loc);
+      expect(h).toContain("Mowing runs long.");
+      expect(h).toContain('<a href="/price-book">Price book</a>');
+      expect(h).toContain('href="/budget/prices"');
+      expect(h).toContain("&lt;b&gt;today&lt;/b&gt;"); // whatever comes back is shown as text, never as page code
+      expect(await count("SELECT COUNT(*) FROM ask_log WHERE source = 'claude'")).toBe(1);
+    } finally { vi.unstubAllGlobals(); delete env.ANTHROPIC_API_KEY; }
+  });
+  it("a bad key or a busy service gives a plain message and keeps the question", async () => {
+    env.ANTHROPIC_API_KEY = "test-key";
+    try {
+      vi.stubGlobal("fetch", async () => reply({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, 401));
+      let r = await req("/ask", { form: { q: "How am I doing?" } });
+      expect(r.headers.get("location")).toBe("/ask?err=bad_key&q=How%20am%20I%20doing%3F");
+      const h = await text(r.headers.get("location")!);
+      expect(h).toContain("key isn&#39;t being accepted");
+      expect(h).toContain(">How am I doing?</textarea>");
+      vi.stubGlobal("fetch", async () => reply(message("", "refusal")));
+      r = await req("/ask", { form: { q: "How am I doing?" } });
+      expect(r.headers.get("location")).toContain("err=declined");
+      expect(await count("SELECT COUNT(*) FROM ask_log WHERE source = 'claude'")).toBe(1);
+    } finally { vi.unstubAllGlobals(); delete env.ANTHROPIC_API_KEY; }
+  });
+  it("stops at the daily limit", async () => {
+    env.ANTHROPIC_API_KEY = "test-key";
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => { calls++; return reply(message("ok")); });
+    try {
+      for (let i = 0; i < 39; i++) await env.DB.prepare("INSERT INTO ask_log (question, answer, source) VALUES ('filler','x','claude')").run();
+      const r = await req("/ask", { form: { q: "One more?" } });
+      expect(r.headers.get("location")).toBe("/ask?err=limit");
+      expect(calls).toBe(0);
+      await env.DB.prepare("DELETE FROM ask_log WHERE question = 'filler'").run();
+    } finally { vi.unstubAllGlobals(); delete env.ANTHROPIC_API_KEY; }
   });
 });
 

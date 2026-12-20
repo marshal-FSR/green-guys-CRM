@@ -43,6 +43,7 @@ export const MENU: MenuItem[] = [
   { key: "costing", label: "Job costing", href: "/costing", icon: "⏱️", feature: "job_costing", section: "Money" },
   { key: "budget", label: "Budget", href: "/budget", icon: "🎯", feature: "budget", section: "Money" },
   { key: "reports", label: "Reports", href: "/reports", icon: "📈", feature: "reports", section: "Money" },
+  { key: "ask", label: "Ask Claude", href: "/ask", icon: "✨", feature: "ask_claude", section: "Money" },
   { key: "messages", label: "Messages", href: "/messages", icon: "💬", feature: "messages", section: "Messages" },
   { key: "chemicals", label: "Chemical log", href: "/chemicals", icon: "🧪", feature: "chemical_log", section: "More" },
   { key: "irrigation", label: "Irrigation", href: "/irrigation", icon: "💧", feature: "irrigation", section: "More" },

@@ -50,3 +50,23 @@ Where the build prompt didn't say, I picked a sensible default and wrote it here
 - **Sample "today"**: on a weekend the sample week starts the next Monday so the demo always has a full day.
 - **Photos** of sample visits are drawn illustrations, not real homes.
 - **Weather** comes from Open-Meteo (free, no key). The demo also has a "simulate rain" switch so the rain check can be shown any day.
+
+## Budget, pricing and job costing
+- **The starter budget is made up.** Two people at $24 and $20 an hour, 28% on top of wages for taxes and insurance, 25% of paid hours not billable (driving, loading, rain), a truck, trailer and mowers, about $21,000 of overhead and a 12% profit goal. It works out to about $84 per person-hour to sell and $74 to break even. His real numbers replace it on the Budget page; until then every "below break-even" flag is measured against a guess.
+- **Overhead is spread the LMN way by default:** set markups on materials (10%), equipment (25%) and subcontractors (5%), and labor carries the rest. The Budget page can switch to "all on labor hours" or "one markup on everything".
+- **Profit is a share of the price,** not a markup on cost: price = break-even ÷ (1 − profit %).
+- **"Typical" ranges on the budget checks** (labor 25 to 40% of sales, equipment 6 to 15%, overhead 12 to 30%, unbillable time 10 to 30%) are common landscaping rules of thumb, not his numbers.
+- **When the budget is on it sets the crew-hour price** used by new quotes. Old quotes and signed work never change.
+- **Learning:** a new time is suggested for a price-book item after 3 timed jobs and only when it's 15% or more off. He taps to apply it; nothing changes on its own.
+- **The costing questions are skipped** for a simple one-task visit with clock time and no materials, so routine mowing doesn't nag.
+- **Budget to date** counts from the first payment recorded this year, so a CRM started mid-year doesn't look months behind.
+
+## Customer page
+- **Add-on prices shown to customers** are estimates from the measured lawn and bed sizes, labeled "about". Asking for one makes a request; he sends the real quote.
+- **Seasonal picks** by month (aeration in spring and fall, cleanups in fall, and so on) are my guesses for Seattle.
+- **Short service descriptions** are written by me when he hasn't typed one in the price book.
+- **Moving a visit** is a request he approves, allowed up to 14 days out and not on the day itself.
+
+## Reports and Ask Claude
+- **The "what to do next" list** uses fixed rules of thumb I picked (for example: winning 70% or more of quotes suggests prices are low; under 55% booked suggests selling add-ons).
+- **Ask Claude** uses the Claude Opus 5.5 model, is limited to 40 questions a day to keep cost in check, and has not been tried against the real service from here (no key). The tests check what is sent and how answers are shown using a stand-in.
