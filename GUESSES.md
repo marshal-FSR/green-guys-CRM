@@ -63,7 +63,7 @@ Where the build prompt didn't say, I picked a sensible default and wrote it here
 
 ## Customer page
 - **Add-on prices shown to customers** are estimates from the measured lawn and bed sizes, labeled "about". Asking for one makes a request; he sends the real quote.
-- **Seasonal picks** by month (aeration in spring and fall, cleanups in fall, and so on) are my guesses for Seattle.
+- **Seasonal picks** by month (mulch and moss in spring, hedges in summer, aeration and leaves in fall, and so on) are my guesses for Seattle.
 - **Short service descriptions** are written by me when he hasn't typed one in the price book.
 - **Moving a visit** is a request he approves. Customers can pick any day after today, up to 60 days out.
 
