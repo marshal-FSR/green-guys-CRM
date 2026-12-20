@@ -6,6 +6,8 @@ import { page, w, back, statusPill, type C } from "../ui/layout";
 import { all, audit, first, run, val } from "../lib/db";
 import { fmt, lineCents } from "../lib/money";
 import { seattleToday, addDays } from "../lib/plans";
+import { closeTime } from "../lib/costing";
+import { clockCard } from "./costing";
 import { actualMinutes } from "../lib/visits";
 import { billFinishedVisit, createInvoice, firstName, taxRateFor } from "../lib/invoicing";
 import { queueMessage } from "../lib/messages";
@@ -51,6 +53,7 @@ ${v.proposed ? html`<div class="warn" style="margin-top:1rem">This ${w(c, "Visit
 <div style="margin:1rem 0">${v.status === "scheduled" && !v.proposed ? html`<form method="post" action="/visits/${id}/start" data-gps data-offline><input type="hidden" name="lat"><input type="hidden" name="lng"><button class="btn primary big">▶ Start</button></form>`
       : v.status === "in_progress" ? html`<form method="post" action="/visits/${id}/finish" data-gps data-offline><input type="hidden" name="lat"><input type="hidden" name="lng"><button class="btn leaf big">✓ Finish${on(c, "invoices") && c.get("settings").autoInvoiceOnFinish && v.price_cents > 0 && !v.job_id && v.billing_mode !== "flat_monthly" ? " (adds to next invoice)" : ""}</button></form><p class="muted" style="text-align:center">Started ${timeOf(v.started_at)}</p>`
       : v.status === "done" ? html`<div class="flash">Finished ${timeOf(v.finished_at)}${real ? ` · ${real} minutes on site` : ""}${v.invoice_id ? html` · <a href="/invoices/${v.invoice_id}">on invoice</a>` : ""}</div>${v.rating === 1 ? html`<p class="flash">👍 The customer said it looked great.</p>` : v.rating === -1 ? html`<p class="warn">👎 The customer reported a problem${v.rating_note ? `: "${v.rating_note}"` : ""}</p>` : ""}${next ? html`<a class="btn primary big" href="/visits/${next.id}">Next stop →</a>` : ""}` : ""}</div>
+${await clockCard(c, v)}${v.status === "done" && on(c, "job_costing") && (v.job_id || v.costed_at) ? html`<p><a class="btn ${v.costed_at ? "" : "primary"}" href="/visits/${id}/costing">${v.costed_at ? "⏱ Estimate against actual" : "⏱ Two quick job costing questions"}</a></p>` : ""}
 <div class="card"><h2>Checklist</h2><form method="post" action="/visits/${id}/checklist" data-offline>${list.map((it, i) => html`<label class="check" style="padding:.35rem 0"><input type="checkbox" name="c${i}" value="1" ${it.done ? "checked" : ""}> ${it.t}</label>`)}<div class="row" style="margin-top:.4rem"><input name="add" placeholder="Add an item" style="flex:1"><button class="btn small">Save</button></div></form></div>
 ${on(c, "photos") ? html`<div class="card"><h2>Photos</h2>${photos.length ? html`<div class="photos">${photos.map((p) => html`<figure style="margin:0"><img src="/photo/${p.id}" alt="${p.kind}" loading="lazy"><figcaption><small>${p.kind}${p.note ? `: ${p.note}` : ""}</small></figcaption></figure>`)}</div>` : ""}
 <form method="post" action="/visits/${id}/photo" enctype="multipart/form-data" class="row" style="margin-top:.6rem" id="photoForm"><select name="kind" style="width:auto"><option value="before">Before</option><option value="after" ${v.status !== "scheduled" ? "selected" : ""}>After</option></select><input type="file" name="photo" accept="image/*" capture="environment" required style="flex:1"><button class="btn">Upload</button></form></div>` : ""}
@@ -79,7 +82,8 @@ createImageBitmap(file).then(function(bmp){var s=Math.min(1,1600/Math.max(bmp.wi
     const id = Number(c.req.param("id"));
     const f = await c.req.parseBody();
     const msg = await finishVisit(c, id, Number(f.lat) || null, Number(f.lng) || null);
-    return c.redirect(c.req.header("referer")?.includes("/route") ? `/route?ok=${encodeURIComponent(msg)}` : `/visits/${id}?ok=${encodeURIComponent(msg)}`);
+    if (msg.startsWith(ASK) && !c.req.header("referer")?.includes("/route")) return c.redirect(`/visits/${id}/costing?ok=${encodeURIComponent(msg.slice(ASK.length))}`);
+    return c.redirect(c.req.header("referer")?.includes("/route") ? `/route?ok=${encodeURIComponent(msg.replace(ASK, ""))}` : `/visits/${id}?ok=${encodeURIComponent(msg.replace(ASK, ""))}`);
   });
   app.post("/visits/:id/accept", async (c) => { await run(c.env.DB, "UPDATE visits SET proposed = 0 WHERE id = ?", Number(c.req.param("id"))); return c.redirect(`/visits/${c.req.param("id")}?ok=Accepted`); });
   app.post("/visits/:id/on-my-way", async (c) => {
@@ -178,6 +182,8 @@ createImageBitmap(file).then(function(bmp){var s=Math.min(1,1600/Math.max(bmp.wi
 const timeOf = (s: string | null) => (s ? new Date(s.replace(" ", "T") + (s.endsWith("Z") ? "" : "Z")).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" }) : "");
 
 /** Finish: time + GPS stamped; per-visit work goes on the next invoice; a job's last day drafts the final invoice. */
+/** finishVisit's message starts with this when the owner has job costing questions to answer. */
+export const ASK = "\u0001";
 export async function finishVisit(c: C, id: number, lat: number | null, lng: number | null) {
   const db = c.env.DB;
   await run(db, "UPDATE visits SET status = 'done', started_at = COALESCE(started_at, datetime('now')), finished_at = datetime('now'), finish_lat = ?, finish_lng = ?, proposed = 0 WHERE id = ? AND status IN ('scheduled','in_progress')", lat, lng, id);
@@ -185,6 +191,7 @@ export async function finishVisit(c: C, id: number, lat: number | null, lng: num
   if (!v) return "Not found";
   await audit(db, "visit_finished", { customerId: v.customer_id, entity: "visit", entityId: id, detail: `${v.title}: ${actualMinutes(v)} min` });
   let msg = "Finished.";
+  const ask = on(c, "job_costing") ? await closeTime(db, id, c.get("settings").business.crewSize) : false;
   if (on(c, "invoices") && c.get("settings").autoInvoiceOnFinish) {
     const inv = await billFinishedVisit(db, id, c.get("settings").business.taxFallbackPct);
     if (inv) msg = "Finished and added to this month's draft invoice.";
@@ -208,7 +215,7 @@ export async function finishVisit(c: C, id: number, lat: number | null, lng: num
       }
     }
   }
-  return msg;
+  return (ask && c.get("owner") ? ASK : "") + msg;
 }
 
 export { addDays };

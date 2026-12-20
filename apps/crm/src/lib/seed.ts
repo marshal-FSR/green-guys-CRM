@@ -2,6 +2,7 @@
  * Starting data: the price book (Seattle guesses), message templates, contract terms, pipeline stages, and the demo's
  * sample customers. Sample rows are marked is_sample so "Wipe sample data" removes only them.
  */
+import { STARTER_BUDGET } from "./budget";
 import { all, first, run, val } from "./db";
 import { sha256Hex, randomToken } from "./crypto";
 import { DEFAULT_TEMPLATES } from "./messages";
@@ -87,6 +88,7 @@ export async function wipeSample(db: D1Database) {
   const list = ids.join(",");
   const stmts = [
     `DELETE FROM visit_photos WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list})) OR property_id IN (SELECT id FROM properties WHERE customer_id IN (${list}))`,
+    `DELETE FROM time_entries WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list}))`,
     `DELETE FROM visit_materials WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list}))`,
     `DELETE FROM chemical_logs WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list}))`,
     `DELETE FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE customer_id IN (${list}))`,
@@ -107,6 +109,8 @@ export async function wipeSample(db: D1Database) {
 export async function loadSample(db: D1Database, today = seattleToday()) {
   await ensureBasics(db);
   await wipeSample(db);
+  // The demo comes with a starter budget already setting prices, so the pricing walkthrough has something to show.
+  if (!(await val<number>(db, "SELECT COUNT(*) FROM budgets"))) await run(db, "INSERT INTO budgets (year, name, status, data) VALUES (?,?, 'active', ?)", Number(today.slice(0, 4)), `${today.slice(0, 4)} budget (starter guesses)`, JSON.stringify(STARTER_BUDGET));
   const r = rng(20261220);
   const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
   const next = async (t: string) => ((await val<number>(db, `SELECT COALESCE(MAX(id),0) FROM ${t}`)) ?? 0) + 1;
@@ -371,5 +375,11 @@ export async function loadSample(db: D1Database, today = seattleToday()) {
   for (const c of customers) q("INSERT INTO audit_log (who, customer_id, entity, entity_id, action, detail, at) VALUES ('owner', ?, 'customer', ?, 'customer_added', 'Sample customer', datetime('now','-90 days'))", c.id, c.id);
 
   for (let i = 0; i < S.length; i += 80) await db.batch(S.slice(i, i + 80));
+  // Job costing history: every timed mowing visit is a sample the CRM learns real mowing times from.
+  await run(db, `INSERT INTO time_entries (visit_id, plan_id, item_id, quote_line_id, name, qty, est_minutes, people, minutes, source)
+    SELECT v.id, v.plan_id, (SELECT id FROM price_book_items WHERE name = 'Mow, edge and blow' LIMIT 1), 0, 'Mow, edge and blow', p.lawn_sqft, v.planned_minutes, 1, ROUND((julianday(v.finished_at) - julianday(v.started_at)) * 1440, 1), 'visit_timer'
+    FROM visits v JOIN properties p ON p.id = v.property_id JOIN customers c ON c.id = v.customer_id
+    WHERE c.is_sample = 1 AND v.status = 'done' AND v.plan_id IS NOT NULL AND v.title IN ('Weekly mowing', 'Leaf blow + mow') AND v.started_at IS NOT NULL AND v.finished_at IS NOT NULL AND p.lawn_sqft > 0`);
+  await run(db, "UPDATE visits SET costed_at = finished_at WHERE status = 'done' AND plan_id IS NOT NULL AND customer_id IN (SELECT id FROM customers WHERE is_sample = 1)");
   return { customers: customers.length, properties: customers.reduce((a, c) => a + c.props.length, 0), plans: planned.length, invoices: invCount };
 }

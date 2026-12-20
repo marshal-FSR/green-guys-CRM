@@ -19,6 +19,8 @@ export type AllSettings = {
   demo: { simulateRain: boolean; loadedAt: string | null; autoLoaded?: string | null };
   ownerEmail: string | null;
   autoInvoiceOnFinish: boolean;
+  /** Set on each request when a budget is active: the budget's rates price the work. Never saved. */
+  rates?: import("./budget").Rates | null;
 };
 
 export const DEFAULT_BRAND: Brand = {
@@ -32,11 +34,11 @@ export const DEFAULT_BUSINESS: Business = {
   quoteValidDays: 30, paymentTermsDays: 15, reviewLink: "",
   closedDates: ["2026-12-25", "2027-01-01", "2027-05-31", "2027-07-05", "2027-09-06", "2027-11-25", "2027-11-26", "2027-12-24", "2027-12-31"],
 };
-export const ALL_CARDS = ["today_route", "weather", "money_due", "quotes_waiting", "new_requests", "week_hours", "skips_waiting", "proposals"];
+export const ALL_CARDS = ["today_route", "weather", "money_due", "quotes_waiting", "new_requests", "week_hours", "skips_waiting", "proposals", "costing_waiting"];
 export const DEFAULTS: AllSettings = {
   brand: DEFAULT_BRAND, business: DEFAULT_BUSINESS,
   menu: { order: [], hidden: [] },
-  homeCards: ["today_route", "weather", "proposals", "money_due", "quotes_waiting", "new_requests", "week_hours", "skips_waiting"],
+  homeCards: ["today_route", "weather", "proposals", "costing_waiting", "money_due", "quotes_waiting", "new_requests", "week_hours", "skips_waiting"],
   quietHours: { start: 20, end: 8 },
   demo: { simulateRain: false, loadedAt: null },
   ownerEmail: null,

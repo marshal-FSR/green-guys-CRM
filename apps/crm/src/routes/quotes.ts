@@ -221,6 +221,7 @@ ${children.length ? html`<p>${children.map((ch) => html`<a href="/quotes/${ch.id
 <form method="post" action="/quotes/${q.id}/save" enctype="multipart/form-data">
 ${locked ? "" : html`<div class="card"><div class="form-row three"><div><label for="t">Title</label><input id="t" name="title" value="${q.title}"></div><div><label for="dp">Deposit on one-time work (%)</label><input id="dp" name="deposit_pct" type="number" min="0" max="100" value="${q.deposit_pct}"></div><div><label for="n">Note to customer</label><input id="n" name="notes" value="${q.notes ?? ""}" placeholder="Optional"></div></div>${await customInputs(c, "quote", q.id)}</div>`}
 <div class="options">${q.options.map(opt)}</div>
+${on(c, "budget") ? html`<p><a class="btn" href="${s.rates ? `/quotes/${q.id}/pricing` : "/budget"}">🎯 ${s.rates ? "Check these prices against your budget, step by step" : "Make a budget to check these prices"}</a></p>` : ""}
 ${locked ? "" : html`<p><button class="btn primary big">Save changes</button></p>`}</form>
 ${q.options.map((o: any) => html`<form id="add${o.id}" method="post" action="/quotes/${q.id}/add"><input type="hidden" name="option_id" value="${o.id}"></form>`)}
 ${locked ? "" : html`<div class="card"><h2>Send it</h2><p class="muted">Deposit if they pick ${deposit?.name ?? "an option"}: ${fmt(depositCents(deposit?.sum.oneTimeCents ?? 0, q.deposit_pct))}${deposit?.sum.oneTimeCents ? "" : " (no one-time work, so no deposit)"}.</p>

@@ -142,6 +142,7 @@ ${c.req.query("demo_code") ? html`<p class="muted">Demo mode shows the code here
       if (key === "new_requests" && on(c, "requests")) blocks.push(await requestsCard(c));
       if (key === "week_hours" && on(c, "schedule")) blocks.push(await hoursCard(c, today));
       if (key === "skips_waiting" && on(c, "skips")) blocks.push(await skipsCard(c));
+      if (key === "costing_waiting" && on(c, "job_costing")) blocks.push(await (await import("./costing")).costingCard(c));
     }
     const hello = seattleHello();
     return page(c, "Today", html`<div class="spread"><h1>${hello}</h1><span class="muted">${new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}</span></div>

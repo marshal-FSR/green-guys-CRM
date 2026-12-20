@@ -81,6 +81,8 @@ export const FEATURES: FeatureDef[] = [
   { key: "jobs", group: JOBS, name: "One-time jobs", description: "Cleanups, mulch, planting, small hardscape: days on the schedule, materials list, deposit, final invoice.", defaultOn: true,
     pages: ["/jobs", "/jobs/*"] },
   { key: "materials", group: JOBS, name: "Materials and dump fees", description: "The quote's materials become his shopping list; log what was used and dump fees so profit is real.", defaultOn: true, dependsOn: ["jobs"], pages: [] },
+  { key: "job_costing", group: JOBS, name: "Clock in to tasks and job costing", description: "The crew taps the line item they're working on. When the work is done you answer two questions, see estimate against actual, and the CRM learns better times for your price book.", defaultOn: true,
+    pages: ["/visits/:id/clock", "/visits/:id/costing", "/costing", "/costing/*", "/learned", "/learned/*"], cards: ["costing_waiting"] },
   { key: "job_profit", group: JOBS, name: "Job profit", description: "Price minus real hours, materials and dump fees, per job and per recurring customer.", defaultOn: true, dependsOn: ["jobs"], pages: [] },
 
   // 5. Money
@@ -91,6 +93,8 @@ export const FEATURES: FeatureDef[] = [
   { key: "autopay", group: MONEY, name: "Autopay", description: "Card or bank on file, charged when he approves each visit or monthly invoice. Failures alert him and send a retry link.", defaultOn: true, dependsOn: ["payments"],
     pages: ["/c/:token/autopay", "/c/:token/autopay/*"] },
   { key: "wa_tax", group: MONEY, name: "Washington sales tax", description: "Landscaping is a taxable retail sale in Washington, at the rate where the work is done. Looked up by address.", defaultOn: true, pages: [] },
+  { key: "budget", group: MONEY, name: "Budget and budget pricing", description: "A yearly budget (crew, equipment, materials, overhead, profit goal) that works out your hourly price and checks every quote and price against it, step by step.", defaultOn: true,
+    pages: ["/budget", "/budget/*", "/quotes/:id/pricing", "/quotes/:id/pricing/*"] },
   { key: "reports", group: MONEY, name: "Reports", description: "Revenue, signed vs quoted, monthly recurring revenue, where he under-quotes, margins, unpaid total.", defaultOn: true,
     pages: ["/reports", "/reports/*"] },
 

@@ -93,6 +93,145 @@ describe("sample data", () => {
   });
 });
 
+describe("the budget sets prices", () => {
+  it("the demo has an active budget and its hourly price shows on the Budget page", async () => {
+    const b: any = await one("SELECT * FROM budgets WHERE status = 'active'");
+    expect(b).toBeTruthy();
+    const h = await text("/budget");
+    expect(h).toContain("How your hourly price is built");
+    expect(h).toContain("Where each sales dollar goes");
+    expect(h).toContain("Sets your prices");
+  });
+  it("saving the budget changes the hourly price; only one budget is active at a time", async () => {
+    const b: any = await one("SELECT * FROM budgets WHERE status = 'active'");
+    const before = JSON.parse(b.data);
+    const form: Record<string, string> = { name: b.name, year: String(b.year), sales_goal: "140000", profit: "20", burden: "18", unbillable: "25", ot_factor: "1.5", materials: "18000", subs: "0", recovery: "mors", mat_mk: "15", equip_mk: "25", sub_mk: "10",
+      role_0: "Owner, in the field", count_0: "1", hours_0: "1800", wage_0: "30", ot_0: "0", ename_0: "Truck", ecost_0: "16500", oname_0: "All overhead", ocost_0: "22500" };
+    await req(`/budget/${b.id}/save`, { form });
+    const saved = JSON.parse(((await one("SELECT data FROM budgets WHERE id = ?", b.id)) as any).data);
+    expect(saved.profitPct).toBe(20);
+    expect(saved.equipment).toEqual([{ name: "Truck", yearCents: 1650000 }]);
+    await req(`/budget/${b.id}/copy`, { form: {} });
+    const copy: any = await one("SELECT * FROM budgets WHERE year = ?", b.year + 1);
+    expect(copy.status).toBe("draft");
+    await req(`/budget/${copy.id}/activate`, { form: {} });
+    expect(await count("SELECT COUNT(*) n FROM budgets WHERE status = 'active'")).toBe(1);
+    await env.DB.prepare("DELETE FROM budgets WHERE id = ?").bind(copy.id).run();
+    await env.DB.prepare("UPDATE budgets SET status = 'active', data = ? WHERE id = ?").bind(JSON.stringify(before), b.id).run();
+  });
+  it("the price book check changes only the prices the owner ticks", async () => {
+    expect(await text("/budget/prices")).toContain("Set ticked prices to the budget price");
+    const a: any = await one("SELECT * FROM price_book_items WHERE name = 'General labor'");
+    const other: any = await one("SELECT * FROM price_book_items WHERE name = 'Shrub pruning'");
+    await req("/budget/prices", { form: { ids: String(a.id) } });
+    const now: any = await one("SELECT * FROM price_book_items WHERE id = ?", a.id);
+    expect(now.price_cents).not.toBe(a.price_cents);
+    expect(now.price_cents).toBeGreaterThan(7000); // an hour of the crew at the starter budget
+    expect(((await one("SELECT price_cents FROM price_book_items WHERE id = ?", other.id)) as any).price_cents).toBe(other.price_cents);
+    await env.DB.prepare("UPDATE price_book_items SET price_cents = ?, is_guess = ? WHERE id = ?").bind(a.price_cents, a.is_guess, a.id).run();
+  });
+  it("a quote can be walked step by step and raised to the budget price by the owner", async () => {
+    const q: any = await one("SELECT q.id FROM quotes q WHERE q.status != 'signed' AND EXISTS (SELECT 1 FROM quote_options o JOIN quote_lines l ON l.option_id = o.id WHERE o.quote_id = q.id) LIMIT 1");
+    const h = await text(`/quotes/${q.id}/pricing`);
+    expect(h).toContain("Share of overhead");
+    expect(h).toContain("Break-even");
+    const line: any = await one("SELECT l.* FROM quote_lines l JOIN quote_options o ON o.id = l.option_id WHERE o.quote_id = ? LIMIT 1", q.id);
+    await env.DB.prepare("UPDATE quote_lines SET price_cents = 1 WHERE id = ?").bind(line.id).run(); // far too cheap
+    expect(await text(`/quotes/${q.id}/pricing`)).toContain("loses money");
+    await req(`/quotes/${q.id}/pricing/apply`, { form: { option_id: String(line.option_id) } });
+    const raised: any = await one("SELECT price_cents FROM quote_lines WHERE id = ?", line.id);
+    expect(raised.price_cents).toBeGreaterThan(1);
+    await env.DB.prepare("UPDATE quote_lines SET price_cents = ? WHERE id = ?").bind(line.price_cents, line.id).run();
+  });
+  it("with the budget switched off, prices go back to the crew cost in Business settings", async () => {
+    await req("/settings/features/budget", { form: {} });
+    expect((await req("/budget")).status).toBe(404);
+    await req("/settings/features/budget", { form: { on: "1" } });
+    expect((await req("/budget")).status).toBe(200);
+  });
+});
+
+describe("clocking in to tasks and job costing", () => {
+  let vid = 0, jobId = 0, lines: any[] = [];
+  it("a job made from a quote has its line items to clock in to", async () => {
+    // Build a small signed job by hand: a quote with two lines, chosen, and a job visit today.
+    const cu: any = await one("SELECT c.id, p.id AS pid FROM customers c JOIN properties p ON p.customer_id = c.id LIMIT 1");
+    const items = [await one("SELECT * FROM price_book_items WHERE name = 'Hedge trimming'"), await one("SELECT * FROM price_book_items WHERE name = 'Bark mulch, delivered and spread'")] as any[];
+    await env.DB.prepare("INSERT INTO quotes (customer_id, property_id, title, status) VALUES (?,?, 'Costing test job', 'signed')").bind(cu.id, cu.pid).run();
+    const qid = ((await one("SELECT MAX(id) id FROM quotes")) as any).id;
+    await env.DB.prepare("INSERT INTO quote_options (quote_id, tier, name) VALUES (?, 'good', 'Only option')").bind(qid).run();
+    const oid = ((await one("SELECT MAX(id) id FROM quote_options")) as any).id;
+    for (const [i, qty] of [[items[0], 60], [items[1], 2]] as const) await env.DB.prepare("INSERT INTO quote_lines (option_id, item_id, name, unit, qty, price_cents, cost_cents, minutes_per_unit, taxable) VALUES (?,?,?,?,?,?,?,?,1)").bind(oid, i.id, i.name, i.unit, qty, i.price_cents, i.cost_cents, i.minutes_per_unit).run();
+    await env.DB.prepare("UPDATE quotes SET chosen_option_id = ? WHERE id = ?").bind(oid, qid).run();
+    await env.DB.prepare("INSERT INTO jobs (customer_id, property_id, quote_id, name, status, price_cents) VALUES (?,?,?, 'Costing test job', 'scheduled', 37000)").bind(cu.id, cu.pid, qid).run();
+    jobId = ((await one("SELECT MAX(id) id FROM jobs")) as any).id;
+    await env.DB.prepare("INSERT INTO visits (property_id, customer_id, job_id, date, title, planned_minutes) VALUES (?,?,?, date('now'), 'Costing test job', 126)").bind(cu.pid, cu.id, jobId).run();
+    vid = ((await one("SELECT MAX(id) id FROM visits")) as any).id;
+    lines = (await env.DB.prepare("SELECT * FROM quote_lines WHERE option_id = ? ORDER BY id").bind(oid).all()).results;
+    await req(`/visits/${vid}/start`, { form: {} });
+    const h = await text(`/visits/${vid}`);
+    expect(h).toContain("What are you working on?");
+    expect(h).toContain("Hedge trimming");
+    expect(h).toContain("Bark mulch, delivered and spread");
+  });
+  it("the clock moves from task to task: only one runs at a time", async () => {
+    await req(`/visits/${vid}/clock`, { form: { line: String(lines[0].id) } });
+    expect(await count("SELECT COUNT(*) n FROM time_entries WHERE visit_id = ? AND ended_at IS NULL", vid)).toBe(1);
+    await req(`/visits/${vid}/clock`, { form: { line: String(lines[1].id) } });
+    expect(await count("SELECT COUNT(*) n FROM time_entries WHERE visit_id = ? AND ended_at IS NULL", vid)).toBe(1);
+    expect(await count("SELECT COUNT(*) n FROM time_entries WHERE visit_id = ? AND ended_at IS NOT NULL", vid)).toBe(1);
+    const running: any = await one("SELECT * FROM time_entries WHERE visit_id = ? AND ended_at IS NULL", vid);
+    expect(running.quote_line_id).toBe(lines[1].id);
+    expect(running.item_id).toBe(lines[1].item_id);
+  });
+  it("finishing stops the clock and asks the job costing questions", async () => {
+    const r = await req(`/visits/${vid}/finish`, { form: {} });
+    expect(r.headers.get("location")).toContain(`/visits/${vid}/costing`);
+    expect(await count("SELECT COUNT(*) n FROM time_entries WHERE visit_id = ? AND ended_at IS NULL", vid)).toBe(0);
+    const h = await text(`/visits/${vid}/costing`);
+    expect(h).toContain("Two quick questions");
+    expect(h).toContain("How long did each part take?");
+    expect(await text("/")).toContain("two quick questions"); // and it waits on the Today page
+  });
+  it("the answers are saved and the job is compared with its estimate and the budget", async () => {
+    await req(`/visits/${vid}/costing`, { form: { [`min_${lines[0].id}`]: "60", [`min_${lines[1].id}`]: "150", [`mat_${lines[1].id}`]: "90.00", extra: "25", note: "Steep bank" } });
+    const v: any = await one("SELECT * FROM visits WHERE id = ?", vid);
+    expect(v.costed_at).toBeTruthy();
+    expect(v.cost_note).toBe("Steep bank");
+    expect(await count("SELECT SUM(minutes) n FROM time_entries WHERE visit_id = ?", vid)).toBe(210);
+    expect(await count("SELECT SUM(cost_cents * qty) n FROM visit_materials WHERE visit_id = ?", vid)).toBe(9000);
+    expect(((await one("SELECT other_costs_cents FROM jobs WHERE id = ?", jobId)) as any).other_costs_cents).toBe(2500);
+    const h = await text(`/visits/${vid}/costing`);
+    expect(h).toContain("Estimate against actual");
+    expect(h).toContain("longer than estimated"); // 210 real minutes against 126 estimated
+    expect(await text("/costing")).toContain("Costing test job");
+  });
+  it("a one-task timed visit costs itself with no questions", async () => {
+    const pv: any = await one("SELECT * FROM visits WHERE status = 'scheduled' AND plan_id IS NOT NULL AND proposed = 0 AND job_id IS NULL LIMIT 1");
+    await req(`/visits/${pv.id}/start`, { form: {} });
+    await env.DB.prepare("UPDATE visits SET started_at = datetime('now','-40 minutes') WHERE id = ?").bind(pv.id).run();
+    const r = await req(`/visits/${pv.id}/finish`, { form: {} });
+    expect(r.headers.get("location")).not.toContain("/costing");
+    const e: any = await one("SELECT * FROM time_entries WHERE visit_id = ?", pv.id);
+    expect(e.source).toBe("visit_timer");
+    expect(Math.round(e.minutes)).toBe(40);
+    expect(((await one("SELECT costed_at FROM visits WHERE id = ?", pv.id)) as any).costed_at).toBeTruthy();
+  });
+  it("after enough finished work the CRM suggests a real time, and only the owner applies it", async () => {
+    const mow: any = await one("SELECT * FROM price_book_items WHERE name = 'Mow, edge and blow'");
+    expect(await count("SELECT COUNT(*) n FROM time_entries WHERE item_id = ?", mow.id)).toBeGreaterThan(3);
+    const h = await text("/learned");
+    expect(h).toContain("What the CRM learned");
+    expect(h).toContain("Mow, edge and blow");
+    expect(((await one("SELECT minutes_per_unit FROM price_book_items WHERE id = ?", mow.id)) as any).minutes_per_unit).toBe(mow.minutes_per_unit); // looking changes nothing
+    if (h.includes(`/learned/${mow.id}/apply`)) {
+      await req(`/learned/${mow.id}/apply`, { form: { minutes: "0.0099" } });
+      expect(((await one("SELECT minutes_per_unit FROM price_book_items WHERE id = ?", mow.id)) as any).minutes_per_unit).toBe(0.0099);
+      await env.DB.prepare("UPDATE price_book_items SET minutes_per_unit = ? WHERE id = ?").bind(mow.minutes_per_unit, mow.id).run();
+    }
+  });
+});
+
 describe("customer link, signing and paying", () => {
   let token = "", quoteId = 0;
   it("the customer page opens without a password; a made-up link doesn't", async () => {

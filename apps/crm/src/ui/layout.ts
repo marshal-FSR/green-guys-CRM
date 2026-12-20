@@ -40,6 +40,8 @@ export const MENU: MenuItem[] = [
   { key: "payments", label: "Payments", href: "/payments", icon: "💳", feature: "payments", section: "Money" },
   { key: "renewals", label: "Renewals", href: "/renewals", icon: "🔄", feature: "renewals", section: "Money" },
   { key: "offers", label: "Seasonal offers", href: "/offers", icon: "🎁", feature: "offers", section: "Money" },
+  { key: "costing", label: "Job costing", href: "/costing", icon: "⏱️", feature: "job_costing", section: "Money" },
+  { key: "budget", label: "Budget", href: "/budget", icon: "🎯", feature: "budget", section: "Money" },
   { key: "reports", label: "Reports", href: "/reports", icon: "📈", feature: "reports", section: "Money" },
   { key: "messages", label: "Messages", href: "/messages", icon: "💬", feature: "messages", section: "Messages" },
   { key: "chemicals", label: "Chemical log", href: "/chemicals", icon: "🧪", feature: "chemical_log", section: "More" },

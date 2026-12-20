@@ -21,6 +21,9 @@ import { priceBookRoutes } from "./routes/pricebook";
 import { quoteRoutes } from "./routes/quotes";
 import { portalRoutes } from "./routes/portal";
 import { portalMoreRoutes } from "./routes/portal-more";
+import { budgetRoutes } from "./routes/budget";
+import { costingRoutes } from "./routes/costing";
+import { activeBudget, crewCostHourCents, ratesOf } from "./lib/budget-store";
 import { signingRoutes } from "./routes/signing";
 import { moneyRoutes } from "./routes/money";
 import { visitRoutes } from "./routes/visits";
@@ -60,6 +63,11 @@ app.use("*", async (c, next) => {
   }
   let [settings, features, labels] = await Promise.all([loadSettings(c.env.DB), loadFeatures(c.env.DB), loadLabels(c.env.DB)]);
   if (isDemo(c.env) && !settings.demo.autoLoaded && (await autoLoadSample(c.env, settings))) settings = await loadSettings(c.env.DB);
+  if (isOn("budget", features)) {
+    // The active budget sets what an hour of the crew costs, everywhere a margin or a price is worked out.
+    const ab = await activeBudget(c.env.DB).catch(() => null);
+    if (ab) { const r = ratesOf(ab); settings.rates = r; settings.business = { ...settings.business, crewHourCents: crewCostHourCents(r, settings.business.crewSize) }; }
+  }
   c.set("settings", settings); c.set("features", features); c.set("labels", labels);
   const who = await whoIsSignedIn(c);
   const owner = who.owner;
@@ -98,6 +106,8 @@ quoteRoutes(app);
 signingRoutes(app);
 portalRoutes(app);
 portalMoreRoutes(app);
+budgetRoutes(app);
+costingRoutes(app);
 moneyRoutes(app);
 visitRoutes(app);
 scheduleRoutes(app);
