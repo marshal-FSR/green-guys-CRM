@@ -40,6 +40,8 @@ Run it on your computer: create `apps/crm/.dev.vars` (never committed) with `OWN
 
 Put a new version live: `npm run db:migrate` (only when there's a new file in `migrations/`) then `npm run deploy`.
 
+Note for the demo account: its Cloudflare token can deploy the Worker and set secrets but can't manage D1 or R2, so the database (`green-guys-crm`) and file bucket (`green-guys-crm-files`) were created with the Cloudflare dashboard tools and the migrations were run as SQL there (they're recorded in the `d1_migrations` table, so `npm run db:migrate` with a full-access token picks up from 0003).
+
 **Secrets** are set with `npx wrangler secret put NAME`, never written in a file: `OWNER_PASSWORD`, and when he's ready `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`. Settings → Connections in the app walks through each one.
 
 ## Going live (from demo to real)
