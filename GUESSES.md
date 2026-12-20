@@ -70,3 +70,11 @@ Where the build prompt didn't say, I picked a sensible default and wrote it here
 ## Reports and Ask Claude
 - **The "what to do next" list** uses fixed rules of thumb I picked (for example: winning 70% or more of quotes suggests prices are low; under 55% booked suggests selling add-ons).
 - **Ask Claude** uses the Claude Opus 5.5 model, is limited to 40 questions a day to keep cost in check, and has not been tried against the real service from here (no key). The tests check what is sent and how answers are shown using a stand-in.
+
+## Receipts
+- **This is not accounting software.** It records what was spent and where it belongs. It does not track bank balances, payroll, loans, or sales tax paid on purchases, and it is not a tax record on its own. The spreadsheet download is meant for a bookkeeper or for typing into QuickBooks.
+- **Overhead categories** come from the lines of his own budget (so receipts and budget match), plus Meals, Office supplies and Other overhead. Job categories are a fixed list: Materials, Plants, Dump fee, Equipment rental, Subcontractor, Other.
+- **"A job that's going on"** means any job not finished, or with a day on the schedule in the last two weeks. Older jobs are in a drop-down.
+- **In job costing, every receipt filed to a job counts as an extra cost** on top of the materials typed in the costing questions. The costing page warns about this so the same purchase isn't counted twice.
+- **Reading the photo** (shop, total, date, likely category) only happens when Ask Claude is connected, and it has not been tried against the real service from here. He always checks the total and taps the category himself; nothing is filed for him.
+- **Photos are shrunk** in the phone's browser to 1,600 pixels on the long side before uploading, to work on a weak signal. Only the owner can open them. Crew logins can't add receipts yet.

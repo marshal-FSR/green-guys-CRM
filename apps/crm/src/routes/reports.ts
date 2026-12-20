@@ -19,7 +19,7 @@ const ICON = { fix: "🚩", watch: "👀", good: "✅" } as const;
 export function insightList(items: Insight[]): Html {
   return html`${items.map((i) => html`<div class="check-row ${i.level}"><span aria-hidden="true">${ICON[i.level]}</span><div style="flex:1"><strong>${i.title}</strong><br><span class="muted">${i.text}</span>${i.action ? html`<br><a class="btn small" style="margin-top:.4rem" href="${i.action.href}">${i.action.label} →</a>` : ""}</div></div>`)}`;
 }
-export const snapshotFor = (c: C) => takeSnapshot(c.env.DB, c.get("settings"), { budget: on(c, "budget"), costing: on(c, "job_costing") });
+export const snapshotFor = (c: C) => takeSnapshot(c.env.DB, c.get("settings"), { budget: on(c, "budget"), costing: on(c, "job_costing"), receipts: on(c, "receipts") });
 /** The Today page card: the three things most worth doing. */
 export async function insightsCard(c: C): Promise<Html> {
   const top = buildInsights(await snapshotFor(c)).filter((i) => i.level !== "good").slice(0, 3);

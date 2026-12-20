@@ -67,7 +67,7 @@ const askedToday = (db: D1Database) => val<number>(db, "SELECT COUNT(*) FROM ask
 export function askRoutes(app: Hono<AppEnv>) {
   app.get("/ask", async (c) => {
     const db = c.env.DB, connected = !!c.env.ANTHROPIC_API_KEY;
-    const showId = Number(c.req.query("a")) || 0, err = c.req.query("err") as keyof typeof ASK_ERRORS | "limit" | "empty" | undefined, q = c.req.query("q") ?? "";
+    const showId = Number(c.req.query("a")) || 0, err = c.req.query("why") as keyof typeof ASK_ERRORS | "limit" | "empty" | undefined, q = c.req.query("q") ?? "";
     const shown = showId ? await first<any>(db, "SELECT * FROM ask_log WHERE id = ? AND source = 'claude'", showId) : null;
     const history = await all<any>(db, "SELECT * FROM ask_log WHERE source = 'claude' AND id != ? ORDER BY id DESC LIMIT 10", showId);
     const notes = await all<any>(db, "SELECT * FROM ask_log WHERE source = 'note' ORDER BY id DESC LIMIT 30");
@@ -86,7 +86,7 @@ ${shown ? html`<div class="card good-edge"><p class="muted mt0">You asked: <stro
 ${notes.length ? html`<div class="list">${notes.map((n) => html`<div class="item spread"><div>${n.question}</div><form method="post" action="/ask/notes/${n.id}/delete"><button class="btn small" aria-label="Forget this note">Forget</button></form></div>`)}</div>` : ""}
 <form method="post" action="/ask/notes" class="row" style="margin-top:.6rem"><input name="note" maxlength="300" placeholder="e.g. We don't work Sundays. Hiring a second person in March." aria-label="A note for Claude to remember" style="flex:1;min-width:12rem"><button class="btn">Remember this</button></form></div>
 ${history.length ? html`<div class="card"><h2 class="mt0">Earlier questions</h2><div class="list">${history.map((h) => html`<a class="item" href="/ask?a=${h.id}"><div class="t">${h.question}</div><small>${niceDate(String(h.created_at).slice(0, 10))}</small></a>`)}</div></div>` : ""}
-<details class="card"><summary><strong>What does Claude see?</strong></summary><p>A summary of your numbers: money collected and owed, quote counts, your budget, your price book, planned against real time on site, job costing results, the notes above and its last three answers.</p><p class="mb0">It does <strong>not</strong> get customer names, addresses, phone numbers, emails, gate codes or private notes. Questions go to Anthropic to be answered and are kept here so you can read them again.</p></details>`,
+<details class="card"><summary><strong>What does Claude see?</strong></summary><p>A summary of your numbers: money collected and owed, quote counts, your budget, your price book, planned against real time on site, job costing results, what you spent by category from receipts (not the photos), the notes above and its last three answers.</p><p class="mb0">It does <strong>not</strong> get customer names, addresses, phone numbers, emails, gate codes or private notes. Questions go to Anthropic to be answered and are kept here so you can read them again.</p></details>`,
       { active: "ask", scripts: html`<script>document.getElementById("askf").addEventListener("submit",function(){var b=document.getElementById("askb");setTimeout(function(){b.textContent="Claude is thinking. This can take up to a minute.";b.disabled=true},0)})</script>` });
   });
 
@@ -94,11 +94,11 @@ ${history.length ? html`<div class="card"><h2 class="mt0">Earlier questions</h2>
     const db = c.env.DB, f = await c.req.parseBody({ all: true });
     const qs = ([] as unknown[]).concat(f.q ?? []).map((x) => String(x).trim()).filter(Boolean);
     const question = (qs[qs.length - 1] ?? "").slice(0, 600); // a tapped suggestion comes after the text box
-    if (!question) return c.redirect("/ask?err=empty");
-    if (!c.env.ANTHROPIC_API_KEY) return c.redirect("/ask?err=no_key");
-    if (((await askedToday(db)) ?? 0) >= DAILY_LIMIT) return c.redirect("/ask?err=limit");
+    if (!question) return c.redirect("/ask?why=empty");
+    if (!c.env.ANTHROPIC_API_KEY) return c.redirect("/ask?why=no_key");
+    if (((await askedToday(db)) ?? 0) >= DAILY_LIMIT) return c.redirect("/ask?why=limit");
     const r = await askClaude({ apiKey: c.env.ANTHROPIC_API_KEY, business: c.get("settings").brand.name, question, context: await askContext(c) });
-    if (!r.ok) return c.redirect(`/ask?err=${r.reason}&q=${encodeURIComponent(question)}`);
+    if (!r.ok) return c.redirect(`/ask?why=${r.reason}&q=${encodeURIComponent(question)}`);
     const row = await first<{ id: number }>(db, "INSERT INTO ask_log (question, answer, source) VALUES (?, ?, 'claude') RETURNING id", question, r.answer);
     return c.redirect(`/ask?a=${row?.id ?? ""}`);
   });

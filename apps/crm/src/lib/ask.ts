@@ -13,7 +13,7 @@ export const DAILY_LIMIT = 40;
 export const ASK_PAGES: Record<string, string> = {
   "/budget": "Budget", "/budget/prices": "Check prices against the budget", "/price-book": "Price book", "/learned": "What the CRM learned",
   "/costing": "Job costing", "/reports": "Reports", "/quotes": "Quotes", "/invoices": "Invoices", "/payments": "Payments", "/requests": "Requests",
-  "/schedule": "Schedule", "/plans": "Service plans", "/renewals": "Renewals", "/enhancements": "Add-on offers", "/customers": "Customers", "/skips": "Skip and move requests",
+  "/schedule": "Schedule", "/plans": "Service plans", "/renewals": "Renewals", "/enhancements": "Add-on offers", "/customers": "Customers", "/skips": "Skip and move requests", "/receipts": "Receipts",
 };
 
 export const SUGGESTED = [
@@ -28,7 +28,7 @@ export const SUGGESTED = [
 export function systemPrompt(business: string): string {
   return `You are the business advisor built into the CRM of ${business}, a small landscaping company. The person asking is the owner. They run a crew, they are not an accountant or a developer, and they are usually reading this on a phone between jobs.
 
-Each question comes with a snapshot of what the CRM has recorded: money collected, what's owed, quotes, the yearly budget and the hourly rates it produces, the price book, real time on site against planned time, job costing results, things the CRM has already flagged, notes the owner asked you to remember, and your last few answers. That snapshot is everything you know about this business. Money values are in US dollars unless a field name ends in "Cents".
+Each question comes with a snapshot of what the CRM has recorded: money collected, what's owed, quotes, the yearly budget and the hourly rates it produces, the price book, real time on site against planned time, job costing results, spending from receipts by category, things the CRM has already flagged, notes the owner asked you to remember, and your last few answers. That snapshot is everything you know about this business. Money values are in US dollars unless a field name ends in "Cents".
 
 How to answer:
 - Lead with the answer, then the two or three numbers from the snapshot that back it up. Say which numbers you used so the owner can check them.
@@ -103,4 +103,43 @@ export function answerBlocks(answer: string): AnswerBlock[] {
     out.push({ kind: bullet ? "li" : "p", parts });
   }
   return out;
+}
+
+/**
+ * Reads a receipt photo: shop, total, date and a likely category. Only used when Ask Claude is connected.
+ * Returns the raw reading (see cleanReading in lib/receipts.ts), or null when it couldn't be read. Never throws.
+ */
+export async function readReceipt(o: { apiKey?: string; image: ArrayBuffer; mediaType: string; categories: string[]; fetchFn?: typeof fetch }): Promise<unknown | null> {
+  const types = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+  const mediaType = types.find((t) => t === o.mediaType);
+  if (!o.apiKey || !mediaType || o.image.byteLength > 3_500_000) return null;
+  let bin = "";
+  const bytes = new Uint8Array(o.image);
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const client = new Anthropic({ apiKey: o.apiKey, maxRetries: 0, timeout: 25_000, ...(o.fetchFn ? { fetch: o.fetchFn } : {}) });
+  try {
+    const res = await client.beta.messages.create({
+      model: ASK_MODEL,
+      max_tokens: 4000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: {
+        effort: "low",
+        format: { type: "json_schema", schema: { type: "object", additionalProperties: false, required: ["vendor", "total", "date", "category"], properties: {
+          vendor: { type: ["string", "null"], description: "The shop or company name printed on the receipt" },
+          total: { type: ["number", "null"], description: "The final total paid, in dollars, including tax" },
+          date: { type: ["string", "null"], description: "The purchase date as YYYY-MM-DD" },
+          category: { type: ["string", "null"], description: "The best fitting category from the list given, or null if unsure" },
+        } } },
+      },
+      system: "You read photos of receipts for a small landscaping company's bookkeeping. Report only what is printed on the receipt. If something can't be read clearly, give null for it rather than guessing.",
+      messages: [{ role: "user", content: [
+        { type: "image", source: { type: "base64", media_type: mediaType, data: btoa(bin) } },
+        { type: "text", text: `Read this receipt. Categories to choose from: ${o.categories.join("; ")}.` },
+      ] }],
+    });
+    if (res.stop_reason === "refusal") return null;
+    const text = res.content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    return JSON.parse(text);
+  } catch { return null; }
 }

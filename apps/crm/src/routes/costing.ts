@@ -12,6 +12,7 @@ import { actualMinutes } from "../lib/visits";
 import { clockTask, costResult, entriesFor, learnedList, splitMinutes, visitTasks, type Task } from "../lib/costing";
 import { unitBudgetPrice } from "../lib/budget-store";
 import { niceDate, on } from "./core";
+import { jobReceiptCents } from "./receipts";
 
 const mins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
 const enc = (s: string) => encodeURIComponent(s);
@@ -45,10 +46,11 @@ async function result(c: C, v: any) {
   const entries = await all<any>(db, `SELECT * FROM time_entries WHERE ${scope} AND minutes > 0`, key);
   const mats = (await val<number>(db, `SELECT COALESCE(SUM(vm.cost_cents * vm.qty),0) FROM visit_materials vm JOIN visits v ON v.id = vm.visit_id WHERE v.${v.job_id ? "job_id" : "id"} = ?`, key)) ?? 0;
   const job = v.job_id ? await first<any>(db, "SELECT * FROM jobs WHERE id = ?", v.job_id) : null;
+  const receiptCents = job && on(c, "receipts") ? await jobReceiptCents(db, job.id) : 0;
   const perTask = tasks.map((t) => ({ t, actual: entries.filter((e) => e.quote_line_id === t.lineId).reduce((a, e) => a + e.minutes, 0) }));
   const actual = entries.reduce((a, e) => a + e.minutes, 0);
-  const r = costResult(s.rates, s.business.crewHourCents, { priceCents: job ? job.price_cents : v.price_cents, estMinutes: tasks.reduce((a, t) => a + t.estMinutes, 0), actualMinutes: actual, estMaterialCents: tasks.reduce((a, t) => a + t.materialCents, 0), actualMaterialCents: Math.round(mats), otherCents: job ? job.dump_fees_cents + job.other_costs_cents : 0, crewSize: s.business.crewSize });
-  return { tasks, perTask, actual, mats: Math.round(mats), job, r, price: job ? job.price_cents : v.price_cents };
+  const r = costResult(s.rates, s.business.crewHourCents, { priceCents: job ? job.price_cents : v.price_cents, estMinutes: tasks.reduce((a, t) => a + t.estMinutes, 0), actualMinutes: actual, estMaterialCents: tasks.reduce((a, t) => a + t.materialCents, 0), actualMaterialCents: Math.round(mats), otherCents: (job ? job.dump_fees_cents + job.other_costs_cents : 0) + receiptCents, crewSize: s.business.crewSize });
+  return { tasks, perTask, actual, mats: Math.round(mats), job, r, receiptCents, price: job ? job.price_cents : v.price_cents };
 }
 
 export function costingRoutes(app: Hono<AppEnv>) {
@@ -90,6 +92,7 @@ ${learned.length ? html`<p><a class="btn" href="/learned">💡 See what the CRM 
 <form method="post" action="/visits/${id}/costing"><div class="card"><h2 class="mt0">1. How long did each part take?</h2><p class="muted mt0">${clocked.some((m) => m > 0) ? "Filled in from the clock-ins." : x.tasks.length > 1 ? "Nobody clocked in to tasks, so the time on site is split by the estimates. Fix what's off." : "From the visit timer."}</p>
 ${x.tasks.map((t, i) => html`<div class="spread" style="padding:.5rem 0;border-top:1px solid #f0ebe2"><label for="m${i}" style="margin:0;flex:1">${t.name}<br><small class="muted">estimated ${mins(t.estMinutes)}</small></label><span class="row" style="flex-wrap:nowrap"><input id="m${i}" name="min_${t.lineId}" inputmode="numeric" value="${fill[i] || ""}" style="width:5.5rem;text-align:right"> min</span></div>`)}</div>
 <div class="card"><h2 class="mt0">2. What did materials and fees really cost?</h2>
+${x.receiptCents ? html`<div class="warn">Receipts filed to this job add up to ${fmt(x.receiptCents)} and are already counted. Only add below what you don't have a receipt for.</div>` : ""}
 ${logged.length ? html`<p class="muted mt0">Already logged on this visit: ${logged.map((m) => `${m.name} ${fmt(m.cost_cents * m.qty)}`).join(", ")}.</p>` : ""}
 ${expected.filter((t) => !logged.length).map((t) => html`<div class="spread" style="padding:.5rem 0;border-top:1px solid #f0ebe2"><label for="c${t.lineId}" style="margin:0;flex:1">${t.name}<br><small class="muted">estimated ${fmt(t.materialCents)}</small></label><span class="row" style="flex-wrap:nowrap">$ <input id="c${t.lineId}" name="mat_${t.lineId}" inputmode="decimal" value="${(t.materialCents / 100).toFixed(2)}" style="width:6.5rem;text-align:right"></span></div>`)}
 <div class="form-row" style="margin-top:.5rem"><div><label for="ex">Anything extra (dump fee, rental, a run to the store)</label><input id="ex" name="extra" inputmode="decimal" placeholder="0.00"></div><div><label for="nt">Anything to remember next time?</label><input id="nt" name="note" value="${v.cost_note ?? ""}" placeholder="e.g. Steep back yard, add 20 minutes"></div></div></div>

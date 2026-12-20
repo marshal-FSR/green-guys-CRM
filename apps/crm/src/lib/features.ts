@@ -97,6 +97,8 @@ export const FEATURES: FeatureDef[] = [
     pages: ["/budget", "/budget/*", "/quotes/:id/pricing", "/quotes/:id/pricing/*"] },
   { key: "reports", group: MONEY, name: "Reports", description: "Revenue, signed vs quoted, monthly recurring revenue, where he under-quotes, margins, unpaid total.", defaultOn: true,
     pages: ["/reports", "/reports/*"], cards: ["insights"] },
+  { key: "receipts", group: MONEY, name: "Receipts and basic bookkeeping", description: "Snap a photo of a receipt, say if it's for a job or for running the business, and pick a category. Job receipts count against that job's profit; overhead is compared with your budget. Download the year for your bookkeeper.", defaultOn: true,
+    pages: ["/receipts", "/receipts/*"] },
   { key: "ask_claude", group: MONEY, name: "Ask Claude", description: "Ask a question in plain words and get advice based on your own numbers: budget, prices, real time on site and job costing. It reads totals, never customer names or contact details, and it only suggests.", defaultOn: true, needs: "Needs a Claude key from Anthropic", needsEnv: ["ANTHROPIC_API_KEY"], dependsOn: ["reports"],
     pages: ["/ask", "/ask/*"] },
 

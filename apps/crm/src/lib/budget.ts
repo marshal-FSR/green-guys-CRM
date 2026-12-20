@@ -170,7 +170,7 @@ export function healthChecks(k: Computed): Check[] {
 
 // ---- Budget against what really happened
 
-export type Actuals = { salesCents: number; fieldHours: number; billableHours: number; materialsCents: number };
+export type Actuals = { salesCents: number; fieldHours: number; billableHours: number; materialsCents: number; /** From filed receipts; left out when receipts are off. */ equipmentCents?: number; overheadCents?: number };
 /** Compares the year so far with the budget, pro-rated by how much of the year has passed (0 to 1). */
 export function budgetVsActual(k: Computed, a: Actuals, yearFraction: number) {
   const f = Math.min(1, Math.max(0, yearFraction));
@@ -183,6 +183,8 @@ export function budgetVsActual(k: Computed, a: Actuals, yearFraction: number) {
       row("Sales", k.budget.salesGoalCents * f, a.salesCents, true, "money"),
       row("Billable hours", k.billableHours * f, a.billableHours, true, "hours"),
       row("Materials", k.materialsCents * f, a.materialsCents, false, "money"),
+      ...(a.equipmentCents != null ? [row("Trucks and equipment", k.equipmentCents * f, a.equipmentCents, false, "money")] : []),
+      ...(a.overheadCents != null ? [row("Overhead", k.overheadCents * f, a.overheadCents, false, "money")] : []),
     ],
     salesPerBillableHourCents: a.billableHours > 0 ? Math.round(a.salesCents / a.billableHours) : 0,
     unbillablePct: a.fieldHours > 0 ? Math.round((1 - a.billableHours / a.fieldHours) * 1000) / 10 : null,

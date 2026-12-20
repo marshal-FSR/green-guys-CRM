@@ -252,7 +252,7 @@ describe("Ask Claude", () => {
     for (const t of ["Ask Claude", "Not connected yet", "Settings, Connections", "What does Claude see?"]) expect(h, t).toContain(t);
     expect(h).toContain('class="check-row');
     const r = await req("/ask", { form: { q: "Where am I losing money?" } });
-    expect(r.headers.get("location")).toBe("/ask?err=no_key");
+    expect(r.headers.get("location")).toBe("/ask?why=no_key");
     expect(await text("/settings/connections")).toContain("wrangler secret put ANTHROPIC_API_KEY");
     expect(await text("/")).toContain('href="/ask"');
   });
@@ -300,13 +300,13 @@ describe("Ask Claude", () => {
     try {
       vi.stubGlobal("fetch", async () => reply({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }, 401));
       let r = await req("/ask", { form: { q: "How am I doing?" } });
-      expect(r.headers.get("location")).toBe("/ask?err=bad_key&q=How%20am%20I%20doing%3F");
+      expect(r.headers.get("location")).toBe("/ask?why=bad_key&q=How%20am%20I%20doing%3F");
       const h = await text(r.headers.get("location")!);
       expect(h).toContain("key isn&#39;t being accepted");
       expect(h).toContain(">How am I doing?</textarea>");
       vi.stubGlobal("fetch", async () => reply(message("", "refusal")));
       r = await req("/ask", { form: { q: "How am I doing?" } });
-      expect(r.headers.get("location")).toContain("err=declined");
+      expect(r.headers.get("location")).toContain("why=declined");
       expect(await count("SELECT COUNT(*) FROM ask_log WHERE source = 'claude'")).toBe(1);
     } finally { vi.unstubAllGlobals(); delete env.ANTHROPIC_API_KEY; }
   });
@@ -317,9 +317,105 @@ describe("Ask Claude", () => {
     try {
       for (let i = 0; i < 39; i++) await env.DB.prepare("INSERT INTO ask_log (question, answer, source) VALUES ('filler','x','claude')").run();
       const r = await req("/ask", { form: { q: "One more?" } });
-      expect(r.headers.get("location")).toBe("/ask?err=limit");
+      expect(r.headers.get("location")).toBe("/ask?why=limit");
       expect(calls).toBe(0);
       await env.DB.prepare("DELETE FROM ask_log WHERE question = 'filler'").run();
+    } finally { vi.unstubAllGlobals(); delete env.ANTHROPIC_API_KEY; }
+  });
+});
+
+describe("receipts and basic bookkeeping", () => {
+  // A tiny real PNG stands in for the phone photo.
+  const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="), (ch) => ch.charCodeAt(0));
+  const snap = async (extra: Record<string, string> = {}) => {
+    const d = new FormData();
+    d.set("photo", new File([PNG], "receipt.png", { type: "image/png" }));
+    for (const [k, v] of Object.entries(extra)) d.set(k, v);
+    const r = await req("/receipts", { method: "POST", body: d });
+    const loc = r.headers.get("location")!;
+    expect(loc).toMatch(/^\/receipts\/\d+$/);
+    return Number(loc.split("/").pop());
+  };
+  let overheadId = 0, jobId = 0;
+
+  it("the page leads with the camera button and shows what was spent", async () => {
+    const h = await text("/receipts");
+    for (const t of ["Snap a receipt", 'capture="environment"', "Fuel", "for your bookkeeper"]) expect(h, t).toContain(t);
+    expect(await text("/")).toContain('href="/receipts"');
+  });
+  it("snap, then it asks: a job that's going on, or overhead?", async () => {
+    overheadId = await snap();
+    const job: any = await one("SELECT j.id, j.name FROM jobs j WHERE j.status != 'done' ORDER BY j.id DESC LIMIT 1");
+    jobId = job.id;
+    const h = await text(`/receipts/${overheadId}`);
+    expect(h).toContain("What was this for?");
+    expect(h).toContain(job.name.replace(/&/g, "&amp;").replace(/'/g, "&#39;"));
+    expect(h).toContain("Overhead: running the business");
+    expect((await req(`/receipts/${overheadId}/photo`)).headers.get("content-type")).toBe("image/png");
+    expect((await req(`/receipts/${overheadId}/photo`, {}, false)).status).not.toBe(200); // only the owner sees receipts
+  });
+  it("overhead: asks the category from the budget's own lines, needs a total, then files it", async () => {
+    await req(`/receipts/${overheadId}/where`, { form: { overhead: "1" } });
+    const h = await text(`/receipts/${overheadId}`);
+    for (const t of ["What category?", ">Fuel<", ">Business insurance<", ">Meals<"]) expect(h, t).toContain(t);
+    expect(h).not.toContain(">Dump fee<");
+    let r = await req(`/receipts/${overheadId}/save`, { form: { category: "Fuel", amount: "", vendor: "Shell" } });
+    expect(decodeURIComponent(r.headers.get("location")!)).toContain("Type the total on the receipt first.");
+    expect((await one("SELECT vendor, status FROM receipts WHERE id = ?", overheadId))).toMatchObject({ vendor: "Shell", status: "new" }); // what was typed is kept
+    r = await req(`/receipts/${overheadId}/save`, { form: { category: "Not a category", amount: "61.20" } });
+    expect(decodeURIComponent(r.headers.get("location")!)).toContain("Pick one of the categories.");
+    r = await req(`/receipts/${overheadId}/save`, { form: { category: "Fuel", amount: "$61.20", vendor: "Shell" } });
+    expect(decodeURIComponent(r.headers.get("location")!)).toContain("Filed: $61.20 under Fuel");
+    expect(await one("SELECT amount_cents, bucket, category, status FROM receipts WHERE id = ?", overheadId)).toEqual({ amount_cents: 6120, bucket: "equipment", category: "Fuel", status: "filed" });
+    expect(await text("/budget")).toContain("Trucks and equipment");
+  });
+  it("a job receipt counts against that job, on the job page and in job costing", async () => {
+    const before: any = await one("SELECT COALESCE(SUM(amount_cents),0) v FROM receipts WHERE job_id = ? AND status = 'filed'", jobId);
+    const id = await snap({ job_id: String(jobId) }); // snapped from the job page: it already knows the job
+    const h = await text(`/receipts/${id}`);
+    for (const t of ["What category?", ">Materials<", ">Dump fee<"]) expect(h, t).toContain(t);
+    expect(h).not.toContain(">Business insurance<");
+    await req(`/receipts/${id}/save`, { form: { category: "Materials", amount: "120.00", vendor: "Supply yard", note: "Extra mulch" } });
+    expect(await one("SELECT bucket, job_id, status FROM receipts WHERE id = ?", id)).toEqual({ bucket: "job", job_id: jobId, status: "filed" });
+    const jp = await text(`/jobs/${jobId}`);
+    expect(jp).toContain("Supply yard");
+    expect(jp).toContain(`$${((before.v + 12000) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
+    const { jobReceiptCents } = await import("../src/routes/receipts");
+    expect(await jobReceiptCents(env.DB, jobId)).toBe(before.v + 12000);
+  });
+  it("unsorted receipts show up as something to do, and the year downloads as a spreadsheet", async () => {
+    const id = await snap();
+    expect(await text("/receipts")).toContain("Waiting to be sorted (1)");
+    expect(await text("/reports")).toContain("1 receipt waiting to be sorted");
+    const csv = await (await req(`/receipts/export.csv?y=${new Date().getFullYear()}`)).text();
+    expect(csv.split("\n")[0]).toBe("Date,Bought from,Amount,Type,Category,Job,Note,Receipt number");
+    expect(csv).toContain("Shell,61.20,Overhead,Fuel");
+    expect(csv).toContain("Supply yard,120.00,Job cost,Materials");
+    const key: any = await one("SELECT file_key FROM receipts WHERE id = ?", id);
+    expect(await env.FILES.head(key.file_key)).toBeTruthy();
+    await req(`/receipts/${id}/delete`, { form: {} });
+    expect(await env.FILES.head(key.file_key)).toBeNull();
+    expect(await count("SELECT COUNT(*) FROM receipts WHERE id = ?", id)).toBe(0);
+  });
+  it("with Ask Claude connected, the total, shop and date are read off the photo; a bad reading just means typing", async () => {
+    env.ANTHROPIC_API_KEY = "test-key";
+    const msg = (t: string) => new Response(JSON.stringify({ id: "msg_test", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: t }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }), { headers: { "content-type": "application/json" } });
+    try {
+      const sent: any[] = [];
+      vi.stubGlobal("fetch", async (_u: any, init: any) => { sent.push(JSON.parse(init.body)); return msg(JSON.stringify({ vendor: "Shell", total: 48.17, date: "2026-12-01", category: "Fuel" })); });
+      const id = await snap();
+      expect(sent.length).toBe(1);
+      expect(sent[0].messages[0].content[0]).toMatchObject({ type: "image", source: { type: "base64", media_type: "image/png" } });
+      expect(await one("SELECT vendor, amount_cents, spent_on, read_by, suggested_category, status, bucket FROM receipts WHERE id = ?", id)).toEqual({ vendor: "Shell", amount_cents: 4817, spent_on: "2026-12-01", read_by: "claude", suggested_category: "Fuel", status: "new", bucket: null }); // read, but never filed for him
+      await req(`/receipts/${id}/where`, { form: { overhead: "1" } });
+      const h = await text(`/receipts/${id}`);
+      expect(h).toContain('value="48.17"');
+      expect(h).toContain("Read off the photo. Check the total before you save.");
+      expect(h).toMatch(/class="btn primary" name="category" value="Fuel"/);
+      vi.stubGlobal("fetch", async () => msg("sorry, I can't read that"));
+      const id2 = await snap();
+      expect(await one("SELECT vendor, amount_cents, read_by FROM receipts WHERE id = ?", id2)).toEqual({ vendor: null, amount_cents: null, read_by: null });
+      await env.DB.prepare("DELETE FROM receipts WHERE id IN (?, ?)").bind(id, id2).run();
     } finally { vi.unstubAllGlobals(); delete env.ANTHROPIC_API_KEY; }
   });
 });

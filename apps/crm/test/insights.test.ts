@@ -6,7 +6,7 @@ const calm: Snapshot = {
   mrrCents: 500_000, activePlans: 20, unpaidCents: 0, aging: { currentCents: 0, late30Cents: 0, olderCents: 0, overdueCount: 0 },
   quotes: { sent90: 10, signed90: 5, declined90: 3, waitingOver7: 0 }, services: [], weeklyHours: [{ week: "a", hours: 28 }, { week: "b", hours: 30 }, { week: "c", hours: 29 }, { week: "d", hours: 30 }], capacityHoursWeek: 40,
   customers: { active: 30, withPlan: 20, onAutopay: 15 }, failedPayments30: 0, requestsNew: 0, requestsOlderThan2Days: 0, asksWaiting: 0, thumbsUp30: 0, thumbsDown30: 0,
-  costing: { waiting: 0, costed30: 0, losses30: 0 }, learnedOpen: 0,
+  costing: { waiting: 0, costed30: 0, losses30: 0 }, learnedOpen: 0, receipts: { toSort: 0, oldestDays: 0, spentThisMonthCents: 0, byCategoryThisYear: [] },
   budget: { salesGoalCents: 12_000_000, salesToDateBudgetCents: 11_600_000, salesYtdCents: 11_700_000, sellHourCents: 8400, breakEvenHourCents: 7400, salesPerBillableHourCents: 9000, profitPct: 12 },
   priceBook: { belowBreakEven: 0, underGoal: 0, guesses: 0 },
 };

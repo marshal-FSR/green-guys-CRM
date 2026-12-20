@@ -1,6 +1,7 @@
 /** One-time jobs: cleanups, mulch, planting, small hardscape. Days on the schedule, shopping list, real materials, dump fees, profit. */
 import type { Hono } from "hono";
 import type { AppEnv } from "../lib/env";
+import { jobReceiptCents, jobReceiptsCard } from "./receipts";
 import { html } from "../ui/html";
 import { page, w, back, statusPill } from "../ui/layout";
 import { all, audit, first, run, val } from "../lib/db";
@@ -32,16 +33,18 @@ export function jobRoutes(app: Hono<AppEnv>) {
     const mins = days.filter((d) => d.status === "done").reduce((a, d) => a + actualMinutes(d), 0);
     const planned = days.reduce((a, d) => a + d.planned_minutes, 0);
     const matCost = used.reduce((a, m) => a + m.qty * m.cost_cents, 0);
-    const pr = jobProfit({ priceCents: j.price_cents, actualMinutes: mins || planned, crewHourCents: c.get("settings").business.crewHourCents, materialsCents: matCost || shopping.reduce((a, m) => a + m.qty * m.costCents, 0), dumpFeesCents: j.dump_fees_cents, otherCents: j.other_costs_cents });
+    const receiptCents = on(c, "receipts") ? await jobReceiptCents(db, id) : 0;
+    const pr = jobProfit({ priceCents: j.price_cents, actualMinutes: mins || planned, crewHourCents: c.get("settings").business.crewHourCents, materialsCents: matCost || shopping.reduce((a, m) => a + m.qty * m.costCents, 0), dumpFeesCents: j.dump_fees_cents, otherCents: j.other_costs_cents + receiptCents });
     const today = seattleToday();
     return page(c, j.name, html`${back("/jobs", w(c, "Jobs"))}<div class="spread"><h1 class="mb0">${j.name}</h1>${statusPill(j.status)}</div><p class="muted"><a href="/customers/${j.customer_id}">${j.customer}</a> · ${j.address}${j.quote_id ? html` · <a href="/quotes/${j.quote_id}">quote</a>` : ""}</p>
 <div class="grid two"><div class="card"><h2 class="mt0">Days on the schedule</h2><div class="list">${days.map((d) => html`<a class="item" href="/visits/${d.id}"><div class="spread"><span class="t">${niceDate(d.date)}</span>${statusPill(d.proposed ? "proposed" : d.status)}</div><small>${d.planned_minutes} min planned${d.status === "done" ? ` · ${actualMinutes(d)} min real` : ""}</small></a>`)}</div>
 <form method="post" action="/jobs/${id}/day" class="row" style="margin-top:.6rem"><input type="date" name="date" required style="width:auto"><input name="minutes" type="number" value="240" style="width:6rem" aria-label="Minutes"><button class="btn small">Add a day</button></form></div>
-${on(c, "job_profit") ? html`<div class="card"><h2 class="mt0">Profit</h2><dl class="kv"><dt>Price</dt><dd>${fmt(j.price_cents)}</dd><dt>Crew time</dt><dd>${Math.round((mins || planned) / 6) / 10} h${mins ? "" : " (planned)"} = ${fmt(pr.laborCents)}</dd><dt>Materials</dt><dd>${fmt(matCost || shopping.reduce((a, m) => a + m.qty * m.costCents, 0))}${matCost ? "" : " (from quote)"}</dd><dt>Dump fees</dt><dd>${fmt(j.dump_fees_cents)}</dd>
+${on(c, "job_profit") ? html`<div class="card"><h2 class="mt0">Profit</h2><dl class="kv"><dt>Price</dt><dd>${fmt(j.price_cents)}</dd><dt>Crew time</dt><dd>${Math.round((mins || planned) / 6) / 10} h${mins ? "" : " (planned)"} = ${fmt(pr.laborCents)}</dd><dt>Materials</dt><dd>${fmt(matCost || shopping.reduce((a, m) => a + m.qty * m.costCents, 0))}${matCost ? "" : " (from quote)"}</dd><dt>Dump fees</dt><dd>${fmt(j.dump_fees_cents)}</dd>${receiptCents ? html`<dt>Receipts</dt><dd>${fmt(receiptCents)}</dd>` : ""}
 <dt><strong>Profit</strong></dt><dd><strong style="color:${pr.profitCents < 0 ? "#a33b25" : "#25652f"}">${fmt(pr.profitCents)} (${pr.marginPct}%)</strong></dd></dl>
 <form method="post" action="/jobs/${id}/costs" class="row" style="margin-top:.6rem"><label style="margin:0">Dump fees $</label><input name="dump" value="${(j.dump_fees_cents / 100).toFixed(2)}" inputmode="decimal" style="width:7rem"><label style="margin:0">Other $</label><input name="other" value="${(j.other_costs_cents / 100).toFixed(2)}" inputmode="decimal" style="width:7rem"><button class="btn small">Save</button></form></div>` : ""}</div>
 ${on(c, "materials") ? html`<div class="grid two"><div class="card"><h2 class="mt0">Shopping list</h2>${shopping.length ? html`<ul>${shopping.map((m) => html`<li><label class="check"><input type="checkbox"> ${m.qty} ${m.unit} ${m.name}</label></li>`)}</ul>` : html`<p class="muted">No materials on the quote.</p>`}</div>
 <div class="card"><h2 class="mt0">Actually used</h2>${used.length ? html`<table>${used.map((m) => html`<tr><td>${m.name}</td><td class="num">${m.qty} ${m.unit}</td><td class="num">${fmt(m.qty * m.cost_cents)}</td></tr>`)}</table>` : html`<p class="muted">Log materials on each day's ${w(c, "Visit").toLowerCase()} screen.</p>`}</div></div>` : ""}
+${await jobReceiptsCard(c, id)}
 <div class="card"><h2 class="mt0">Invoices</h2>${invs.length ? html`<div class="list">${invs.map((i) => html`<a class="item" href="/invoices/${i.id}"><div class="spread"><span class="t">${i.number} · ${i.kind}</span>${statusPill(displayStatus(i, today))}</div><small>${fmt(i.total_cents)}</small></a>`)}</div>` : html`<p class="muted">The final invoice is drafted when the last day is finished.</p>`}</div>`, { active: "jobs" });
   });
   app.post("/jobs/:id/day", async (c) => {

@@ -88,6 +88,9 @@ export async function wipeSample(db: D1Database) {
   const list = ids.join(",");
   const stmts = [
     `DELETE FROM visit_photos WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list})) OR property_id IN (SELECT id FROM properties WHERE customer_id IN (${list}))`,
+    "DELETE FROM receipts WHERE is_sample = 1",
+    // Real receipts that were filed to a sample job go back to "waiting to be sorted" rather than being lost.
+    `UPDATE receipts SET job_id = NULL, bucket = NULL, category = NULL, status = 'new' WHERE job_id IN (SELECT id FROM jobs WHERE customer_id IN (${list}))`,
     `DELETE FROM time_entries WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list}))`,
     `DELETE FROM visit_materials WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list}))`,
     `DELETE FROM chemical_logs WHERE visit_id IN (SELECT id FROM visits WHERE customer_id IN (${list}))`,
@@ -381,5 +384,10 @@ export async function loadSample(db: D1Database, today = seattleToday()) {
     FROM visits v JOIN properties p ON p.id = v.property_id JOIN customers c ON c.id = v.customer_id
     WHERE c.is_sample = 1 AND v.status = 'done' AND v.plan_id IS NOT NULL AND v.title IN ('Weekly mowing', 'Leaf blow + mow') AND v.started_at IS NOT NULL AND v.finished_at IS NOT NULL AND p.lawn_sqft > 0`);
   await run(db, "UPDATE visits SET costed_at = finished_at WHERE status = 'done' AND plan_id IS NOT NULL AND customer_id IN (SELECT id FROM customers WHERE is_sample = 1)");
+  // A few sample receipts (no photos) so Receipts, job costing and the budget have spending to show.
+  const sampleJob = await first<{ id: number }>(db, "SELECT j.id FROM jobs j JOIN customers c ON c.id = j.customer_id WHERE c.is_sample = 1 ORDER BY (j.status = 'done'), j.id LIMIT 1");
+  const rc: [number, string, number, string, string, number | null][] = [[2, "Shell", 6840, "equipment", "Fuel", null], [9, "Shell", 7215, "equipment", "Fuel", null], [5, "Stihl dealer", 4380, "equipment", "Repairs and blades", null], [12, "Print shop", 9600, "overhead", "Marketing", null], [3, "Phone company", 8500, "overhead", "Phone and software", null]];
+  if (sampleJob) rc.push([1, "Landscape supply yard", 31250, "job", "Materials", sampleJob.id], [1, "Transfer station", 4500, "job", "Dump fee", sampleJob.id]);
+  for (const [ago, vendor, cents, bucket, category, jobId] of rc) await run(db, "INSERT INTO receipts (vendor, amount_cents, spent_on, bucket, job_id, category, status, is_sample) VALUES (?,?,?,?,?,?, 'filed', 1)", vendor, cents, addDays(today, -ago), bucket, jobId, category);
   return { customers: customers.length, properties: customers.reduce((a, c) => a + c.props.length, 0), plans: planned.length, invoices: invCount };
 }

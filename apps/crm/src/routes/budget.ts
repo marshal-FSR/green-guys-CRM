@@ -52,7 +52,11 @@ async function actuals(c: C, year: number) {
   const paid = on(c, "staff") ? (await first<{ m: number }>(db, "SELECT COALESCE(SUM((julianday(clock_out) - julianday(clock_in)) * 1440),0) m FROM timesheets WHERE clock_out IS NOT NULL AND date LIKE ?", y))?.m ?? 0 : 0;
   const crew = c.get("settings").business.crewSize;
   const billable = (onSite / 60) * crew;
-  return { salesCents: sales, billableHours: Math.round(billable * 10) / 10, fieldHours: paid > 0 ? Math.round((paid / 60) * 10) / 10 : 0, materialsCents: Math.round(mats) };
+  // Receipts: materials and plants bought for jobs count as materials; overhead receipts are compared line by line with the budget.
+  const rc = on(c, "receipts") ? await all<{ bucket: string; category: string; v: number }>(db, "SELECT bucket, category, SUM(amount_cents) v FROM receipts WHERE status = 'filed' AND spent_on LIKE ? GROUP BY bucket, category", y) : null;
+  const sumOf = (ok: (r: { bucket: string; category: string }) => boolean) => (rc ?? []).filter(ok).reduce((t, r) => t + r.v, 0);
+  return { salesCents: sales, billableHours: Math.round(billable * 10) / 10, fieldHours: paid > 0 ? Math.round((paid / 60) * 10) / 10 : 0, materialsCents: Math.round(mats) + sumOf((r) => r.bucket === "job" && /materials|plants/i.test(r.category)),
+    ...(rc ? { equipmentCents: sumOf((r) => r.bucket === "equipment"), overheadCents: sumOf((r) => r.bucket === "overhead") } : {}) };
 }
 
 export function budgetRoutes(app: Hono<AppEnv>) {
@@ -90,7 +94,7 @@ ${all_.length > 1 ? html`<p class="row">${all_.map((x) => html`<a class="btn sma
 <div class="card"><h2 class="mt0">Where each sales dollar goes</h2>${dollarBar(k)}</div>
 <div class="card"><h2 class="mt0">Checks</h2>${checks.map((x) => html`<div class="check-row ${x.level}"><span aria-hidden="true">${icon[x.level]}</span><div><strong>${x.title}</strong><br><span class="muted">${x.text}</span></div></div>`)}</div>
 <div class="card"><h2 class="mt0">Budget against this year so far</h2><table><tr><th></th><th class="num">Budget to date</th><th class="num">Actual</th><th class="num"></th></tr>${va.rows.map((x) => html`<tr><td>${x.label}</td><td class="num">${x.unit === "money" ? whole(x.budget) : `${x.budget.toLocaleString()} h`}</td><td class="num">${x.unit === "money" ? whole(x.actual) : `${x.actual.toLocaleString()} h`}</td><td class="num"><span class="pill ${x.good ? "green" : "amber"}">${x.diffPct > 0 ? "+" : ""}${x.diffPct}%</span></td></tr>`)}</table>
-<p class="muted mb0">${va.salesPerBillableHourCents ? html`You're bringing in ${fmt(va.salesPerBillableHourCents)} per billable hour; the budget needs ${fmt(r.sellHourCents)} plus materials. ` : ""}Actuals come from payments received, timed visits and materials logged, counted from the first payment the CRM recorded this year. <a href="/reports">Full reports</a></p></div>
+<p class="muted mb0">${va.salesPerBillableHourCents ? html`You're bringing in ${fmt(va.salesPerBillableHourCents)} per billable hour; the budget needs ${fmt(r.sellHourCents)} plus materials. ` : ""}Actuals come from payments received, timed visits, materials logged and receipts filed, counted from the first payment the CRM recorded this year. <a href="/reports">Full reports</a></p></div>
 <div class="row" style="margin-bottom:1rem"><a class="btn primary" href="/budget/prices">Check my price book against this budget</a>${row.status !== "active" ? html`<form method="post" action="/budget/${row.id}/activate"><button class="btn leaf">Use this budget for prices</button></form>` : ""}<form method="post" action="/budget/${row.id}/copy"><button class="btn">Copy to ${row.year + 1}</button></form></div>
 
 <form method="post" action="/budget/${row.id}/save"><h2>Change the budget</h2>

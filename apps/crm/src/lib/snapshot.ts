@@ -24,7 +24,7 @@ export async function yearFractionWithData(db: D1Database, year: number, today: 
   return Math.max(0, Math.min(1, (Date.parse(`${end}T12:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / (365 * 86400000)));
 }
 
-export async function takeSnapshot(db: D1Database, s: AllSettings, feats: { budget: boolean; costing: boolean }): Promise<Snapshot> {
+export async function takeSnapshot(db: D1Database, s: AllSettings, feats: { budget: boolean; costing: boolean; receipts?: boolean }): Promise<Snapshot> {
   const today = seattleToday(), year = today.slice(0, 4);
   // Revenue for the last 12 months, including months with nothing.
   const rev = await all<{ m: string; v: number }>(db, "SELECT substr(created_at,1,7) m, SUM(amount_cents - refunded_cents) v FROM payments WHERE status = 'succeeded' AND created_at > date('now','-13 months') GROUP BY m");
@@ -85,6 +85,12 @@ export async function takeSnapshot(db: D1Database, s: AllSettings, feats: { budg
     thumbsUp30: await n(db, "SELECT COUNT(*) FROM visits WHERE rating = 1 AND date > date('now','-30 days')"), thumbsDown30: await n(db, "SELECT COUNT(*) FROM visits WHERE rating = -1 AND date > date('now','-30 days')"),
     costing: { waiting: feats.costing ? await n(db, "SELECT COUNT(*) FROM visits v WHERE v.status = 'done' AND v.costed_at IS NULL AND v.finished_at > datetime('now','-30 days') AND (v.job_id IS NOT NULL OR EXISTS (SELECT 1 FROM time_entries te WHERE te.visit_id = v.id))") : 0, costed30: costed.length, losses30: losses },
     learnedOpen: feats.costing ? (await learnedList(db)).filter((l) => l.suggest && !l.dismissed).length : 0,
+    receipts: feats.receipts ? {
+      toSort: await n(db, "SELECT COUNT(*) FROM receipts WHERE status = 'new'"),
+      oldestDays: Math.floor(await n(db, "SELECT COALESCE(MAX(julianday('now') - julianday(created_at)),0) FROM receipts WHERE status = 'new'")),
+      spentThisMonthCents: await n(db, "SELECT COALESCE(SUM(amount_cents),0) FROM receipts WHERE status = 'filed' AND spent_on LIKE ?", `${today.slice(0, 7)}%`),
+      byCategoryThisYear: (await all<any>(db, "SELECT category, bucket, SUM(amount_cents) v FROM receipts WHERE status = 'filed' AND spent_on LIKE ? GROUP BY category, bucket ORDER BY v DESC LIMIT 25", `${year}%`)).map((r) => ({ category: r.category, type: r.bucket === "job" ? "job cost" : "overhead", dollars: Math.round(r.v / 100) })),
+    } : { toSort: 0, oldestDays: 0, spentThisMonthCents: 0, byCategoryThisYear: [] },
     budget, priceBook,
   };
 }

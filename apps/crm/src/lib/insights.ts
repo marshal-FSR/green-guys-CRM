@@ -15,6 +15,7 @@ export type Snapshot = {
   thumbsUp30: number; thumbsDown30: number;
   costing: { waiting: number; costed30: number; losses30: number };
   learnedOpen: number;
+  receipts: { toSort: number; oldestDays: number; spentThisMonthCents: number; byCategoryThisYear: { category: string; type: string; dollars: number }[] };
   budget: null | { salesGoalCents: number; salesToDateBudgetCents: number; salesYtdCents: number; sellHourCents: number; breakEvenHourCents: number; salesPerBillableHourCents: number; profitPct: number };
   priceBook: { belowBreakEven: number; underGoal: number; guesses: number };
 };
@@ -49,6 +50,7 @@ export function buildInsights(s: Snapshot): Insight[] {
   if (s.learnedOpen > 0) add("watch", 68, `The CRM learned ${plural(s.learnedOpen, "new time")} from finished work`, "Real times from the field, ready to put in your price book with one tap.", { label: "Review", href: "/learned" });
   if (s.costing.waiting > 0) add("watch", 55, `${plural(s.costing.waiting, "finished job")} waiting for costing`, "Two quick questions each. Without them the CRM can't tell you which jobs made money.", { label: "Answer now", href: "/costing" });
   if (s.costing.costed30 >= 3 && s.costing.losses30 / s.costing.costed30 >= 0.3) add("fix", 80, `${s.costing.losses30} of your last ${s.costing.costed30} costed jobs lost money`, "Look at what they have in common: the service, the estimate, or the crew time.", { label: "Open job costing", href: "/costing" });
+  if (s.receipts.toSort > 0) add(s.receipts.oldestDays >= 7 ? "fix" : "watch", s.receipts.oldestDays >= 7 ? 77 : 52, `${plural(s.receipts.toSort, "receipt")} waiting to be sorted`, s.receipts.oldestDays >= 7 ? "Some are over a week old. Unsorted receipts don't count against any job or the budget, so your numbers look better than they are." : "Two taps each: job or overhead, then the category.", { label: "Sort receipts", href: "/receipts" });
   if (s.priceBook.guesses >= 5) add("watch", 35, `${s.priceBook.guesses} prices are still starter guesses`, "Replace them with your real prices so quotes and the budget check mean something.", { label: "Open the price book", href: "/price-book" });
 
   // Selling
