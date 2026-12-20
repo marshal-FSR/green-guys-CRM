@@ -38,7 +38,7 @@ main{flex:1;min-width:0;padding:1rem .9rem 6rem;max-width:1180px;margin:0 auto;w
   main{padding:1.5rem 2rem 3rem}
   .top .search input{width:18rem}
 }
-.card{background:#fff;border-radius:16px;padding:1rem;box-shadow:0 1px 2px rgba(29,37,33,.06),0 2px 10px rgba(29,37,33,.04);margin-bottom:1rem;border:1px solid #ece6db}
+.card{overflow-x:auto;background:#fff;border-radius:16px;padding:1rem;box-shadow:0 1px 2px rgba(29,37,33,.06),0 2px 10px rgba(29,37,33,.04);margin-bottom:1rem;border:1px solid #ece6db}
 .card h2:first-child,.card h3:first-child{margin-top:0}
 .grid{display:grid;gap:1rem;grid-template-columns:1fr}
 @media (min-width:700px){.grid.two{grid-template-columns:1fr 1fr}.grid.three{grid-template-columns:repeat(3,1fr)}}
@@ -62,6 +62,7 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0;transform:scale(1
 .form-row{display:grid;gap:0 .8rem;grid-template-columns:1fr}
 @media (min-width:700px){.form-row{grid-template-columns:1fr 1fr}.form-row.three{grid-template-columns:1fr 1fr 1fr}}
 table{width:100%;border-collapse:collapse;font-size:.95rem}
+@media (max-width:600px){table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:auto 1fr auto;gap:.2rem .6rem;padding:.6rem 0;border-bottom:1px solid #f0ebe2}table.stack td{border:0;padding:0}table.stack td.hide-phone{display:none}}
 th{text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:#6b766f;padding:.5rem;border-bottom:1px solid #e6e0d5}
 td{padding:.6rem .5rem;border-bottom:1px solid #f0ebe2;vertical-align:top}
 td.num,th.num{text-align:right;white-space:nowrap}
@@ -146,6 +147,10 @@ td.num,th.num{text-align:right;white-space:nowrap}
 .route-full{position:fixed;inset:0;background:var(--green);color:#fff;display:flex;flex-direction:column;z-index:100}
 .route-full .stop{flex:1;padding:1.2rem;display:flex;flex-direction:column;gap:.8rem;overflow:auto}
 .route-full .btn{border:none}
+.btn.big{white-space:normal;text-align:center;line-height:1.25}
+.leaflet-control-layers-toggle{background-image:none!important;display:flex!important;align-items:center;justify-content:center;font-size:22px;text-decoration:none}
+.leaflet-control-layers-toggle::after{content:"\\1F5FA\\FE0F"}
+.gg-pin span{display:block;width:24px;height:24px;border-radius:50% 50% 50% 0;background:var(--green,#1f5f3a);border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .route-full a{color:#fff}
 .hide-phone{display:none}
 @media (min-width:700px){.hide-phone{display:initial}.hide-wide{display:none}}

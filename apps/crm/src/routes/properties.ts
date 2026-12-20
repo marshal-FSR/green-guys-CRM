@@ -1,7 +1,7 @@
 /** Property: the main record for a landscaper. Access notes, satellite map measuring, photos, plan, visit history, real minutes. */
 import type { Hono } from "hono";
 import type { AppEnv } from "../lib/env";
-import { html, jsonScript } from "../ui/html";
+import { html, jsonScript, raw } from "../ui/html";
 import { page, w, back, statusPill, fl } from "../ui/layout";
 import { all, audit, first, run } from "../lib/db";
 import { areaTotals, AREA_KINDS, type AreaCollection } from "../lib/geo";
@@ -19,6 +19,7 @@ function ggLayers(map){var sat=L.tileLayer('https://server.arcgisonline.com/ArcG
 var labels=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:21,maxNativeZoom:19,opacity:.7});
 var street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'});
 var sl=L.layerGroup([sat,labels]);sl.addTo(map);L.control.layers({'Satellite':sl,'Street map':street}).addTo(map);}
+L.Marker.prototype.options.icon=L.divIcon({className:'gg-pin',html:'<span></span>',iconSize:[24,24],iconAnchor:[12,24],tooltipAnchor:[0,-20]});
 `;
 
 export function propertyRoutes(app: Hono<AppEnv>) {
@@ -64,7 +65,7 @@ ${on(c, "plant_notes") ? html`<div class="card"><h2>Plants</h2>${plants.length ?
 <form method="post" action="/properties/${id}/plants" class="form-row three"><input name="plant" placeholder="Plant" required><input name="location" placeholder="Where"><input name="planted_on" type="date"><button class="btn">Add</button></form></div>` : ""}
 <div class="card"><h2>${w(c, "Visit")} history</h2><div class="list">${visits.map((v) => html`<a class="item" href="/visits/${v.id}"><div class="spread"><span class="t">${niceDate(v.date)} · ${v.title}</span>${statusPill(v.status)}</div><small>${v.status === "done" && actualMinutes(v) ? `${actualMinutes(v)} min real · ` : ""}${v.planned_minutes} min planned</small></a>`)}</div>${visits.length ? "" : html`<p class="empty">None yet.</p>`}</div>`,
       { active: "customers", head: p.lat ? MAP_HEAD : "", scripts: p.lat && on(c, "map_measuring") ? html`<script>${jsonScript(null)};(function(){var p=${jsonScript({ lat: p.lat, lng: p.lng, areas: p.areas_geojson ? JSON.parse(p.areas_geojson) : null, colors: Object.fromEntries(AREA_KINDS.map((k) => [k.kind, k.color])) })};
-${MAP_LAYERS_JS.replace(/\n/g, "")}var m=L.map('mini',{zoomControl:false,attributionControl:false,dragging:false,scrollWheelZoom:false}).setView([p.lat,p.lng],19);ggLayers(m);if(p.areas){var g=L.geoJSON(p.areas,{style:function(f){return{color:p.colors[f.properties.kind],weight:f.geometry.type==='LineString'?6:2,fillOpacity:.35}}}).addTo(m);try{m.fitBounds(g.getBounds(),{padding:[10,10]})}catch(e){}}})();</script>` : "" });
+${raw(MAP_LAYERS_JS.replace(/\n/g, ""))}var m=L.map('mini',{zoomControl:false,attributionControl:false,dragging:false,scrollWheelZoom:false}).setView([p.lat,p.lng],19);ggLayers(m);if(p.areas){var g=L.geoJSON(p.areas,{style:function(f){return{color:p.colors[f.properties.kind],weight:f.geometry.type==='LineString'?6:2,fillOpacity:.35}}}).addTo(m);try{m.fitBounds(g.getBounds(),{padding:[10,10]})}catch(e){}}})();</script>` : "" });
   });
 
   app.get("/properties/:id/edit", async (c) => {
@@ -134,7 +135,7 @@ ${p.lat ? "" : html`<div class="warn">This address isn't on the map yet. Drag th
 <div class="row" style="margin:.6rem 0"><button type="button" class="btn primary" id="finish">Finish shape</button><button type="button" class="btn" id="undo">Undo point</button><button type="button" class="btn danger" id="clearLast">Remove last shape</button></div>
 <div class="card"><div class="stats" id="totals"></div><form method="post" action="/properties/${id}/areas" id="saveForm"><input type="hidden" name="geojson" id="gj"><button class="btn primary big" style="margin-top:.8rem">Save measurements</button></form></div>`,
       { active: "customers", head: MAP_HEAD, scripts: html`<script>(function(){var P=${jsonScript({ center, areas: p.areas_geojson ? JSON.parse(p.areas_geojson) : { type: "FeatureCollection", features: [] }, kinds: AREA_KINDS })};
-${MAP_LAYERS_JS.replace(/\n/g, "")}
+${raw(MAP_LAYERS_JS.replace(/\n/g, ""))}
 var map=L.map('map',{tap:true}).setView(P.center,${p.lat ? 20 : 15});ggLayers(map);
 var kind='lawn',pts=[],temp=null,layers=L.layerGroup().addTo(map),fc=P.areas;var color=function(k){return(P.kinds.find(function(x){return x.kind===k})||{}).color};var isLine=function(k){return k==='hedge'};
 function R(d){return d*Math.PI/180}function area(r){var t=0;for(var i=0;i<r.length;i++){var a=r[i],b=r[(i+1)%r.length];t+=R(b[0]-a[0])*(2+Math.sin(R(a[1]))+Math.sin(R(b[1])))}return Math.abs(t*6378137*6378137/2)*10.7639}

@@ -219,6 +219,9 @@ export async function loadSample(db: D1Database, today = seattleToday()) {
   for (const v of past) if (!v.flat) { const k = `${v.cid}|${v.date.slice(0, 7)}`; if (!byCustMonth.has(k)) byCustMonth.set(k, []); byCustMonth.get(k)!.push(v); }
   const thisMonth = today.slice(0, 7);
   let invCount = 0;
+  // The failed autopay is only the customer's latest past bill; earlier ones were charged fine.
+  const lastPast = new Map<string, string>();
+  for (const k of byCustMonth.keys()) { const [cu, per] = k.split("|"); if (per !== thisMonth && per > (lastPast.get(cu) ?? "")) lastPast.set(cu, per); }
   for (const [k, vs] of byCustMonth) {
     const [cust, period] = k.split("|");
     const id = iid++;
@@ -227,7 +230,7 @@ export async function loadSample(db: D1Database, today = seattleToday()) {
     const lines = vs.map((v) => ({ qty: 1, unit_cents: v.price, taxable: 1 }));
     const t = invoiceTotals(lines, TAX);
     // Current month: open draft (more visits will join it). Older: sent; most paid, a couple overdue, one due.
-    const status = isCurrent ? "draft" : ci === 4 || ci === 8 ? "sent" : ci === 1 ? "sent" : "paid";
+    const status = isCurrent ? "draft" : ci === 4 || ci === 8 ? "sent" : ci === 1 && lastPast.get(cust) === period ? "sent" : "paid";
     const issue = isCurrent ? null : `${period}-28`;
     const due = isCurrent ? null : ci === 8 ? addDays(today, 5) : addDays(`${period}-28`, 15);
     q(`INSERT INTO invoices (id, customer_id, property_id, kind, status, number, issue_date, due_date, tax_rate, subtotal_cents, tax_cents, total_cents, paid_cents, period, sent_at, created_at) VALUES (?,?,?, 'monthly', ?,?,?,?,?,?,?,?,?,?,?, datetime('now','-10 days'))`,

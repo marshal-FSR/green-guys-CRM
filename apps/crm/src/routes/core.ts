@@ -174,11 +174,13 @@ function seattleHello() {
 async function todayRoute(c: C, today: string) {
   const visits = await all<any>(c.env.DB, "SELECT v.*, c.name, p.address, p.gate_code, p.dog FROM visits v JOIN customers c ON c.id = v.customer_id JOIN properties p ON p.id = v.property_id WHERE v.date = ? AND v.proposed = 0 AND v.status != 'skipped' ORDER BY v.position, v.id", today);
   const left = visits.filter((v) => v.status !== "done");
+  const next = visits.length ? null : await first<{ date: string; n: number }>(c.env.DB, "SELECT date, COUNT(*) AS n FROM visits WHERE date > ? AND proposed = 0 AND status = 'scheduled' GROUP BY date ORDER BY date LIMIT 1", today);
   const mins = visits.reduce((a, v) => a + v.planned_minutes, 0);
   const startHref = on(c, "plan_week") ? "/route" : left[0] ? `/visits/${left[0].id}` : "/schedule";
   return html`<div class="card"><div class="spread"><h2>Today's route</h2><span class="muted">${visits.length} ${w(c, visits.length === 1 ? "Visit" : "Visits").toLowerCase()} · ${Math.round(mins / 6) / 10} h</span></div>
 ${visits.length ? html`${left.length ? html`<a class="btn primary big" href="${startHref}">▶ Start ${left[0].status === "in_progress" ? "(in progress)" : ""}</a>` : html`<p class="flash mb0">All done for today. Nice work.</p>`}
 <div class="list" style="margin-top:.6rem">${visits.map((v, i) => html`<a class="item" href="/visits/${v.id}"><div class="spread"><span class="t">${i + 1}. ${v.name}</span>${statusPill(v.status)}</div><small>${v.address.split(",")[0]} · ${v.title} · ${v.planned_minutes} min${v.gate_code ? ` · gate ${v.gate_code}` : ""}${v.dog ? " · 🐕" : ""}</small></a>`)}</div>`
+    : next ? html`<p class="mb0">Nothing today. Next: <strong>${niceDate(next.date, { weekday: "long", month: "short", day: "numeric" })}</strong>, ${next.n} ${w(c, next.n === 1 ? "Visit" : "Visits").toLowerCase()}.</p><p class="mb0" style="margin-top:.6rem"><a class="btn" href="/schedule/day?date=${next.date}">See that day</a></p>`
     : html`<p class="empty">Nothing scheduled today. <a href="/schedule">Open the schedule</a></p>`}</div>`;
 }
 

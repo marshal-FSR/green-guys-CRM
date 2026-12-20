@@ -145,7 +145,7 @@ ${props.length ? html`<table><thead><tr><th></th><th>Customer</th><th>Controller
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(f.date)) ? String(f.date) : addDays(seattleToday(), 1);
     let i = 0;
     for (const id of ids) await run(c.env.DB, "INSERT INTO visits (property_id, customer_id, date, position, title, planned_minutes, price_cents, weather_sensitive, proposed) SELECT id, customer_id, ?, ?, 'Salt sidewalks', 15, ?, 0, 1 FROM properties WHERE id = ?", d, 80 + i++, Math.round(num(f.price, 45) * 100), id);
-    return c.redirect(`/schedule/day?d=${d}&ok=${encodeURIComponent(`${ids.length} salting visits proposed`)}`);
+    return c.redirect(`/schedule/day?date=${d}&ok=${encodeURIComponent(`${ids.length} salting visits proposed`)}`);
   });
 
   // --- QuickBooks export
