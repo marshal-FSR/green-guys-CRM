@@ -31,7 +31,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "customers", group: BASICS, name: "Customers", description: "Customer list, records, contacts, notes, timelines and the customer link.", defaultOn: true, locked: true,
     pages: ["/customers", "/customers/*", "/views/*"] },
   { key: "schedule", group: BASICS, name: "Schedule and visits", description: "Day, week, month and map views; the visit screen with Start / Finish.", defaultOn: true, locked: true,
-    pages: ["/schedule", "/schedule/day", "/schedule/week", "/schedule/month", "/schedule/map", "/schedule/move", "/schedule/reorder", "/schedule/accept-proposed", "/visits/*"], cards: ["today_route", "week_hours"] },
+    pages: ["/schedule", "/schedule/day", "/schedule/week", "/schedule/month", "/schedule/map", "/schedule/move", "/schedule/reorder", "/schedule/reorder-day", "/schedule/accept-proposed", "/visits/*"], cards: ["today_route", "week_hours"] },
   { key: "messages", group: BASICS, name: "Messages", description: "Outbox and inbox. Everything the CRM would send, with preview. Templates and quiet hours.", defaultOn: true, locked: true,
     pages: ["/messages", "/messages/*"] },
   { key: "settings", group: BASICS, name: "Settings", description: "Business, contract terms, connections and data.", defaultOn: true, locked: true,

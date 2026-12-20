@@ -1,0 +1,181 @@
+/**
+ * The whole app, end to end, against a real local database and file store (the same engine Cloudflare runs).
+ * Covers the demo path: login, sample data, the customer link, signing, paying, autopay, feature switches, renaming.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { getPlatformProxy } from "wrangler";
+import { app } from "../src/index";
+import { randomToken, sha256Hex } from "../src/lib/crypto";
+
+let proxy: Awaited<ReturnType<typeof getPlatformProxy>>;
+let env: any;
+let cookie = "";
+const pass = randomToken(24); // made fresh each run, never stored
+const ORIGIN = "http://localhost";
+
+async function req(path: string, init: RequestInit & { form?: Record<string, string> } = {}, withCookie = true) {
+  const headers = new Headers(init.headers);
+  if (withCookie && cookie) headers.set("cookie", cookie);
+  let body = init.body;
+  if (init.form) { body = new URLSearchParams(init.form).toString(); headers.set("content-type", "application/x-www-form-urlencoded"); }
+  const res = await app.fetch(new Request(ORIGIN + path, { method: init.method ?? (init.form ? "POST" : "GET"), headers, body, redirect: "manual" }), env, proxy.ctx as any);
+  return res;
+}
+const text = async (path: string): Promise<string> => {
+  const r = await req(path);
+  const loc = r.headers.get("location");
+  if (r.status === 302 && loc?.startsWith("/") && !loc.startsWith("/login")) return text(loc); // e.g. /schedule opens this week
+  expect(r.status, path).toBe(200);
+  return r.text();
+};
+const one = (sql: string, ...p: unknown[]) => env.DB.prepare(sql).bind(...p).first();
+const count = async (sql: string, ...p: unknown[]) => Number(Object.values((await one(sql, ...p)) ?? { n: 0 })[0]);
+
+beforeAll(async () => {
+  proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", persist: false });
+  env = { ...proxy.env, OWNER_EMAIL: "owner@greenguys.example", OWNER_PASSWORD: pass, DEMO_MODE: "on" };
+  const sql = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await env.DB.prepare(stmt).run();
+}, 60_000);
+afterAll(async () => { await proxy?.dispose(); });
+
+describe("privacy and the demo banner", () => {
+  it("robots.txt disallows all, and pages say noindex", async () => {
+    expect(await (await req("/robots.txt")).text()).toContain("Disallow: /");
+    const r = await req("/login");
+    expect(r.headers.get("x-robots-tag")).toContain("noindex");
+    const h = await r.text();
+    expect(h).toContain('name="robots" content="noindex');
+    expect(h).toContain("Demo: sample data, test payments, nothing is sent to real customers.");
+  });
+  it("owner pages need the login", async () => {
+    const r = await req("/");
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toMatch(/^\/login/);
+    expect((await req("/settings/data/load-sample", { form: {} })).status).toBe(401);
+  });
+  it("a wrong password is refused, the right one signs in", async () => {
+    const bad = await req("/login", { form: { email: "owner@greenguys.example", password: "nope" } });
+    expect(bad.headers.get("set-cookie") ?? "").not.toContain("gg_s=");
+    const ok = await req("/login", { form: { email: "owner@greenguys.example", password: pass, remember: "1" } });
+    expect(ok.status).toBe(302);
+    cookie = (ok.headers.get("set-cookie") ?? "").split(";")[0];
+    expect(cookie).toMatch(/^gg_s=/);
+    expect(await text("/")).toContain("Today");
+  });
+});
+
+describe("sample data", () => {
+  it("loads the full Seattle sample", async () => {
+    const r = await req("/settings/data/load-sample", { form: {} });
+    expect(r.status).toBe(302);
+    expect(await count("SELECT COUNT(*) FROM customers WHERE is_sample = 1")).toBe(24);
+    expect(await count("SELECT COUNT(*) FROM properties")).toBe(28);
+    expect(await count("SELECT COUNT(*) FROM service_plans")).toBe(14);
+    expect(await count("SELECT COUNT(*) FROM requests")).toBe(3);
+    expect(await count("SELECT COUNT(*) FROM customers WHERE autopay = 1")).toBe(2);
+    expect(await count("SELECT COUNT(*) FROM payments WHERE status = 'failed'")).toBeGreaterThanOrEqual(1);
+    for (const s of ["draft", "sent", "signed", "declined"]) expect(await count("SELECT COUNT(*) FROM quotes WHERE status = ?", s), s).toBeGreaterThan(0);
+    for (const s of ["paid", "sent"]) expect(await count("SELECT COUNT(*) FROM invoices WHERE status = ?", s), s).toBeGreaterThan(0);
+    expect(await count("SELECT COUNT(*) FROM invoices WHERE status = 'sent' AND due_date < date('now')")).toBeGreaterThan(0);
+    expect(await count("SELECT COUNT(*) FROM visits WHERE status = 'done'")).toBeGreaterThan(0);
+    const hoods = (await env.DB.prepare("SELECT DISTINCT neighborhood FROM properties").all()).results.map((x: any) => x.neighborhood);
+    for (const n of ["Ballard", "Wallingford", "Green Lake", "Queen Anne", "West Seattle", "Magnolia"]) expect(hoods).toContain(n);
+  });
+  it("nothing is sent to a real customer in demo mode", async () => {
+    expect(await count("SELECT COUNT(*) FROM messages WHERE status = 'sent' AND direction = 'out' AND sent_at > datetime('now','-1 hour')")).toBe(0);
+  });
+  it("every main page opens", async () => {
+    for (const p of ["/", "/schedule", "/schedule/day", "/schedule/month", "/schedule/map", "/schedule/plan", "/schedule/rain", "/route", "/visits", "/customers", "/plans", "/pipeline", "/requests", "/quotes", "/jobs", "/price-book", "/invoices", "/payments", "/renewals", "/messages", "/reports", "/settings", "/settings/features", "/settings/customize", "/settings/brand", "/settings/business", "/settings/contract", "/settings/connections", "/settings/data", "/search?q=whit"]) await text(p);
+  });
+});
+
+describe("customer link, signing and paying", () => {
+  let token = "", quoteId = 0;
+  it("the customer page opens without a password; a made-up link doesn't", async () => {
+    const link: any = await one("SELECT token FROM customer_links WHERE token = 'demo-dana-whitfield-2026'");
+    expect(link).toBeTruthy();
+    const r = await req("/c/demo-dana-whitfield-2026", {}, false);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("Dana");
+    expect((await req("/c/not-a-real-link-1234567", {}, false)).status).toBe(404);
+  });
+  it("signs a quote with the 6-digit code and stores a fingerprinted PDF", async () => {
+    const q: any = await one("SELECT q.id, q.customer_id, (SELECT token FROM customer_links l WHERE l.customer_id = q.customer_id AND revoked = 0 LIMIT 1) AS token FROM quotes q WHERE q.status = 'sent' AND q.kind = 'quote' ORDER BY q.id LIMIT 1");
+    quoteId = q.id; token = q.token;
+    const opt: any = await one("SELECT id FROM quote_options WHERE quote_id = ? ORDER BY position LIMIT 1 OFFSET 1", quoteId);
+    expect((await req(`/c/${token}/quote/${quoteId}/sign?o=${opt.id}`, {}, false)).status).toBe(200);
+    const sent = await (await req(`/c/${token}/quote/${quoteId}/code`, { form: {} }, false)).json() as any;
+    expect(sent.ok).toBe(true);
+    expect(sent.demoCode).toMatch(/^\d{6}$/);
+    const wrong = await req(`/c/${token}/quote/${quoteId}/sign`, { form: { o: String(opt.id), consent: "1", typed_name: "Test Signer", code: sent.demoCode === "000000" ? "111111" : "000000" } }, false);
+    expect(wrong.headers.get("location")).toContain("err=");
+    expect(await count("SELECT COUNT(*) FROM signatures WHERE quote_id = ? AND status = 'signed'", quoteId)).toBe(0);
+    const noConsent = await req(`/c/${token}/quote/${quoteId}/sign`, { form: { o: String(opt.id), typed_name: "Test Signer", code: sent.demoCode } }, false);
+    expect(noConsent.headers.get("location")).toContain("err=");
+    const ok = await req(`/c/${token}/quote/${quoteId}/sign`, { form: { o: String(opt.id), consent: "1", typed_name: "Test Signer", code: sent.demoCode } }, false);
+    expect(ok.status).toBe(302);
+    expect(ok.headers.get("location")).not.toContain("err=");
+    const sg: any = await one("SELECT * FROM signatures WHERE quote_id = ? AND status = 'signed'", quoteId);
+    expect(sg.content_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const obj = await env.FILES.get(sg.pdf_key);
+    expect(await sha256Hex(new Uint8Array(await obj.arrayBuffer()))).toBe(sg.pdf_sha256);
+    const v = await req(`/verify/${sg.id}`, {}, false);
+    expect(await v.text()).toContain(sg.pdf_sha256.slice(0, 16));
+    expect((await one("SELECT status FROM quotes WHERE id = ?", quoteId) as any).status).toBe("signed");
+  });
+  it("pays an invoice from the customer page (test payment) and the books balance", async () => {
+    const inv: any = await one("SELECT i.* FROM invoices i WHERE i.customer_id = (SELECT customer_id FROM customer_links WHERE token = ?) AND i.status = 'sent' ORDER BY i.id DESC LIMIT 1", token)
+      ?? await one("SELECT i.*, (SELECT token FROM customer_links l WHERE l.customer_id = i.customer_id LIMIT 1) AS tk FROM invoices i WHERE status = 'sent' LIMIT 1");
+    const t = inv.tk ?? token;
+    const due = inv.total_cents - inv.paid_cents - inv.deposit_applied_cents;
+    const page = await (await req(`/c/${t}/pay/${inv.id}`, {}, false)).text();
+    expect(page).toContain("Test payment: no money moved");
+    const r = await req(`/c/${t}/pay/${inv.id}`, { form: { kind: "card" } }, false);
+    expect(r.status).toBe(302);
+    const after: any = await one("SELECT * FROM invoices WHERE id = ?", inv.id);
+    expect(after.status).toBe("paid");
+    expect(after.paid_cents + after.deposit_applied_cents).toBe(after.total_cents);
+    const p: any = await one("SELECT * FROM payments WHERE invoice_id = ? ORDER BY id DESC LIMIT 1", inv.id);
+    expect(p.amount_cents).toBe(due);
+    expect(p.is_test).toBe(1);
+    // Paying twice does nothing.
+    await req(`/c/${t}/pay/${inv.id}`, { form: { kind: "card" } }, false);
+    expect(await count("SELECT COUNT(*) FROM payments WHERE invoice_id = ? AND status = 'succeeded' AND id >= ?", inv.id, p.id)).toBe(1);
+  });
+  it("the failed autopay shows up for the owner", async () => {
+    expect(await text("/payments")).toMatch(/declined|failed/i);
+  });
+});
+
+describe("feature switches and customizing", () => {
+  it("turning a feature off removes its pages and menu item, and keeps the data", async () => {
+    const before = await count("SELECT COUNT(*) FROM quotes");
+    expect(await text("/")).toContain('href="/quotes"');
+    await req("/settings/features/quotes", { form: {} }); // unchecked box = off
+    expect((await req("/quotes")).status).toBe(404);
+    expect((await req("/c/demo-dana-whitfield-2026/quote/1", {}, false)).status).toBe(404);
+    expect(await text("/")).not.toContain('href="/quotes"');
+    expect(await count("SELECT COUNT(*) FROM quotes")).toBe(before);
+    await req("/settings/features/quotes", { form: { on: "1" } });
+    expect((await req("/quotes")).status).toBe(200);
+  });
+  it("locked features can't be switched off", async () => {
+    await req("/settings/features/schedule", { form: {} });
+    expect(await text("/schedule")).toContain("<h1");
+  });
+  it("renaming Visits to Stops changes it everywhere", async () => {
+    await req("/settings/customize/words", { form: { w_Visits: "Stops", w_Visit: "Stop" } });
+    const h = await text("/visits");
+    expect(h).toContain("Stops");
+    await req("/settings/customize/reset?what=words", { form: {} });
+    expect(await text("/visits")).not.toContain(">Stops<");
+  });
+  it("wiping sample data removes only sample customers", async () => {
+    await req("/settings/data/wipe-sample", { form: {} });
+    expect(await count("SELECT COUNT(*) FROM customers WHERE is_sample = 1")).toBe(0);
+    expect(await count("SELECT COUNT(*) FROM properties")).toBe(0);
+    expect(await count("SELECT COUNT(*) FROM price_book_items")).toBeGreaterThan(0);
+  });
+});
