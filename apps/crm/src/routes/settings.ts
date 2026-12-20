@@ -6,7 +6,8 @@ import { page, w, back, MENU, menuLabel, type C } from "../ui/layout";
 import { all, audit, first, run, val } from "../lib/db";
 import { FEATURES, GROUPS, PRESETS, isOn, dependents, FEATURE } from "../lib/features";
 import { saveSetting, ALL_CARDS, DEFAULT_BRAND, DEFAULT_BUSINESS, dayMinutes } from "../lib/settings";
-import { sha256Hex } from "../lib/crypto";
+import { sha256Hex, randomToken } from "../lib/crypto";
+import { hashPassword } from "../lib/auth";
 import { toCsv } from "../lib/csv";
 import { loadSample, wipeSample, STAGES } from "../lib/seed";
 import { backupNow } from "../lib/nightly";
@@ -191,6 +192,7 @@ ${field("name", "Business name")}${field("tagline", "Tagline")}<div class="form-
 <p class="muted">That's ${Math.round(dayMinutes(b) / 6) / 10} working hours a day per crew.</p><label>Closed dates (holidays), one per line</label><textarea name="closed" rows="3">${b.closedDates.join("\n")}</textarea></div>
 <div class="card"><h2 class="mt0">Money</h2><div class="form-row three"><div><label>Margin floor (%)</label><input type="number" name="marginFloorPct" value="${b.marginFloorPct}"></div><div><label>Default deposit (%)</label><input type="number" name="depositPct" value="${b.depositPct}"></div><div><label>Invoice due in (days)</label><input type="number" name="paymentTermsDays" value="${b.paymentTermsDays}"></div>
 <div><label>Quotes valid for (days)</label><input type="number" name="quoteValidDays" value="${b.quoteValidDays}"></div><div><label>Add-ons under this skip the full contract ($)</label><input name="smallAddon" value="${(b.smallAddonCents / 100).toFixed(0)}" inputmode="decimal"></div><div><label>Tax rate when the state lookup is down (%)</label><input type="number" step="0.01" name="taxFallbackPct" value="${b.taxFallbackPct}"></div></div></div>
+<div class="card"><h2 class="mt0">Reviews</h2><label>Your Google review link (used in review requests)</label><input name="reviewLink" value="${b.reviewLink}" placeholder="https://g.page/r/..."></div>
 <div class="card"><h2 class="mt0">Rain rule</h2><label>Move mowing only if more than this much rain is forecast (inches)</label><input type="number" step="0.05" name="rainRuleIn" value="${b.rainRuleIn}" style="max-width:10rem"><p class="muted">Seattle drizzles constantly, so light rain doesn't cancel anything.</p></div>
 <div class="card"><h2 class="mt0">Home base and service area</h2><p class="muted">Tap the map to move home base (where the day starts and ends). Use "Draw service area" to outline where you work.</p><div id="map" class="map" style="height:380px"></div>
 <div class="row" style="margin-top:.5rem"><button type="button" class="btn small" id="drawArea">Draw service area</button><button type="button" class="btn small" id="doneArea">Finish area</button><button type="button" class="btn small danger" id="clearArea">Clear area</button></div>
@@ -212,6 +214,7 @@ document.getElementById('drawArea').onclick=function(){drawing=true;pts=[];};doc
     b.crewHourCents = Math.round(num("crewHour", b.crewHourCents / 100) * 100);
     b.marginFloorPct = num("marginFloorPct", b.marginFloorPct); b.depositPct = num("depositPct", b.depositPct); b.paymentTermsDays = num("paymentTermsDays", b.paymentTermsDays); b.quoteValidDays = num("quoteValidDays", b.quoteValidDays);
     b.smallAddonCents = Math.round(num("smallAddon", b.smallAddonCents / 100) * 100); b.taxFallbackPct = num("taxFallbackPct", b.taxFallbackPct); b.rainRuleIn = num("rainRuleIn", b.rainRuleIn);
+    b.reviewLink = /^https:\/\/\S+$/.test(String(f.reviewLink ?? "").trim()) ? String(f.reviewLink).trim().slice(0, 300) : "";
     b.closedDates = String(f.closed ?? "").split(/\s+/).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
     try { const base_ = JSON.parse(String(f.base)); if (Number.isFinite(base_.lat) && Number.isFinite(base_.lng)) b.base = { lat: base_.lat, lng: base_.lng, label: "Home base" }; } catch { /* keep */ }
     try { const a = JSON.parse(String(f.area)); b.serviceArea = Array.isArray(a) && a.length > 2 ? a : null; } catch { /* keep */ }
@@ -290,7 +293,44 @@ ${row("WA sales tax lookup", true, "Washington Department of Revenue's free rate
     return o ? c.body(o.body, 200, { "content-type": "application/json", "content-disposition": `attachment; filename="${b.r2_key.split("/").pop()}"` }) : c.notFound();
   });
 
-  app.get("/settings/staff", (c) => page(c, "Staff", html`${back("/settings", "Settings")}<h1>Staff logins</h1><div class="card"><p>When you hire, each crew member gets their own login that shows only their day: addresses, gate codes, checklists, photos. Never prices or money.</p><p class="muted">This switch is on, but crew logins need one more step to set up: tell whoever manages the CRM to finish the staff login screen when you hire.</p></div>`, { active: "settings" }));
+  // --- Staff logins and timesheets
+  const staffPage = async (c: C, shown?: { name: string; email: string; password: string }) => {
+    const staff = await all<any>(c.env.DB, "SELECT * FROM staff ORDER BY active DESC, name");
+    const sheets = await all<any>(c.env.DB, "SELECT t.*, s.name FROM timesheets t JOIN staff s ON s.id = t.staff_id WHERE t.date >= date('now','-14 days') ORDER BY t.date DESC, t.id DESC");
+    const hrs = (a: string, b: string | null) => (b ? Math.round(((Date.parse(b.replace(" ", "T") + "Z") - Date.parse(a.replace(" ", "T") + "Z")) / 3_600_000) * 100) / 100 : null);
+    return page(c, "Staff", html`${back("/settings", "Settings")}<h1>Staff logins</h1>
+${shown ? html`<div class="flash"><strong>${shown.name}'s login.</strong> Give them these now; the password isn't shown again.<br>Email: <code>${shown.email}</code><br>Password: <code>${shown.password}</code></div>` : ""}
+<p class="muted">A crew login sees only today's stops: addresses, gate codes, notes and checklists, with Start, Finish and a time clock. Never prices, invoices or customers' money.</p>
+<div class="card">${staff.length ? html`<table>${staff.map((s) => html`<tr><td>${s.name}<br><small>${s.email}</small></td><td>${s.active ? "Active" : "Turned off"}</td><td class="row"><form method="post" action="/settings/staff/${s.id}/reset"><button class="btn small">New password</button></form><form method="post" action="/settings/staff/${s.id}/toggle"><button class="btn small ${s.active ? "danger" : ""}">${s.active ? "Turn off" : "Turn on"}</button></form></td></tr>`)}</table>` : html`<p class="muted">No crew logins yet.</p>`}
+<form method="post" action="/settings/staff" class="form-row three"><div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><div style="align-self:end"><button class="btn primary">Add crew login</button></div></form></div>
+<div class="card"><h2 class="mt0">Timesheets, last 2 weeks</h2>${sheets.length ? html`<table><thead><tr><th>Date</th><th>Who</th><th>In</th><th>Out</th><th>Hours</th></tr></thead><tbody>${sheets.map((t) => html`<tr><td>${t.date}</td><td>${t.name}</td><td>${t.clock_in.slice(11, 16)}</td><td>${t.clock_out ? t.clock_out.slice(11, 16) : "still in"}</td><td>${hrs(t.clock_in, t.clock_out) ?? ""}</td></tr>`)}</tbody></table><p class="muted">Times are UTC.</p>` : html`<p class="muted">No clock-ins yet.</p>`}</div>`, { active: "settings" });
+  };
+  app.get("/settings/staff", (c) => staffPage(c));
+  app.post("/settings/staff", async (c) => {
+    const f = await c.req.parseBody();
+    const name = String(f.name ?? "").trim().slice(0, 60), email = String(f.email ?? "").trim().toLowerCase().slice(0, 120);
+    if (!name || !/^[^@\s]+@[^@\s]+$/.test(email)) return c.redirect("/settings/staff?err=Name+and+email+please");
+    if (await first(c.env.DB, "SELECT id FROM staff WHERE email = ?", email)) return c.redirect("/settings/staff?err=That+email+already+has+a+login");
+    const password = randomToken(14), salt = randomToken(16);
+    await run(c.env.DB, "INSERT INTO staff (name, email, pass_hash, salt) VALUES (?,?,?,?)", name, email, await hashPassword(password, salt), salt);
+    await audit(c.env.DB, "staff_added", { detail: name });
+    return staffPage(c, { name, email, password });
+  });
+  app.post("/settings/staff/:id/reset", async (c) => {
+    const s = await first<any>(c.env.DB, "SELECT * FROM staff WHERE id = ?", Number(c.req.param("id")));
+    if (!s) return c.redirect("/settings/staff");
+    const password = randomToken(14), salt = randomToken(16);
+    await run(c.env.DB, "UPDATE staff SET pass_hash = ?, salt = ? WHERE id = ?", await hashPassword(password, salt), salt, s.id);
+    await run(c.env.DB, "DELETE FROM sessions WHERE staff_id = ?", s.id);
+    await audit(c.env.DB, "staff_password_reset", { detail: s.name });
+    return staffPage(c, { name: s.name, email: s.email, password });
+  });
+  app.post("/settings/staff/:id/toggle", async (c) => {
+    const id = Number(c.req.param("id"));
+    await run(c.env.DB, "UPDATE staff SET active = 1 - active WHERE id = ?", id);
+    await run(c.env.DB, "DELETE FROM sessions WHERE staff_id = ?", id);
+    return c.redirect("/settings/staff?ok=Saved");
+  });
 }
 
 async function setLabel(c: C, key: string, text: string) {

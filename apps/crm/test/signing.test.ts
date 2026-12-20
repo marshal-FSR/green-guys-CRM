@@ -14,7 +14,8 @@ const content: SignedContent = {
 
 describe("signing fingerprints", () => {
   it("same content gives the same fingerprint, whatever the key order", async () => {
-    const shuffled = JSON.parse(JSON.stringify({ totals: content.totals, ...content }));
+    const { totals, ...rest } = content;
+    const shuffled = JSON.parse(JSON.stringify({ totals, ...rest })); // same data, keys in a different order
     expect(await contentHash(shuffled)).toBe(await contentHash(content));
     expect(canonical({ b: 1, a: [2, { d: 3, c: 4 }] })).toBe('{"a":[2,{"c":4,"d":3}],"b":1}');
   });

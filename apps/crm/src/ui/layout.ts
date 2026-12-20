@@ -1,4 +1,5 @@
 /** Page frame: demo banner, top bar, menu (renamed, reordered, hidden and feature-switched per the owner), bottom tabs on phones. */
+import { toSpanish } from "../lib/i18n";
 import type { Context } from "hono";
 import type { AppEnv } from "../lib/env";
 import { isOn } from "../lib/features";
@@ -120,13 +121,14 @@ ${demoBanner(c)}
 /** Customer-facing frame: branded, phone-first, no owner menu. */
 export function customerPage(c: C, title: string, body: Html | string, opts: { head?: Html | string; scripts?: Html | string } = {}) {
   const b = c.get("settings")!.brand;
-  return c.html(html`${head(c, title, opts.head ?? "")}<body class="cust">
+  const out = html`${head(c, title, opts.head ?? "")}<body class="cust">
 ${demoBanner(c)}
 <header class="cust-top">${logoHtml(c, 34)}<div style="opacity:.85;font-size:.85rem;margin-top:.2rem">${b.tagline}</div></header>
 <main>${c.req.query("ok") ? html`<div class="flash" role="status">${c.req.query("ok")}</div>` : ""}${c.req.query("err") ? html`<div class="bad" role="alert">${c.req.query("err")}</div>` : ""}${body}
 <p class="muted" style="text-align:center;font-size:.85rem;margin-top:2rem">${b.name} · ${b.phone} · ${b.email}<br>WA contractor reg. ${b.lni}</p></main>
 <script src="/static/app.js" defer></script>${opts.scripts ?? ""}
-</body></html>`.s);
+</body></html>`.s;
+  return c.html(c.get("lang") === "es" ? toSpanish(out) : out);
 }
 
 /** A page for people who aren't signed in and aren't customers (login, public form, verify). */

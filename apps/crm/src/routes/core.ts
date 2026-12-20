@@ -3,7 +3,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "../lib/env";
 import { html, raw } from "../ui/html";
 import { page, plainPage, w, statusPill, type C } from "../ui/layout";
-import { checkPassword, endSession, startSession, tooManyTries } from "../lib/auth";
+import { checkPassword, checkStaff, endSession, startSession, tooManyTries } from "../lib/auth";
 import { audit, all, first, run, val } from "../lib/db";
 import { isOn } from "../lib/features";
 import { sha256Hex, sixDigits } from "../lib/crypto";
@@ -27,7 +27,7 @@ const b64bytes = (b64: string): Uint8Array<ArrayBuffer> => { const bin = atob(b6
 let fontCache: Uint8Array<ArrayBuffer> | null = null;
 
 export const niceDate = (d: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" }) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
-export const x = (c: C) => ({ env: c.env, settings: c.get("settings"), features: c.get("features") });
+export const x = (c: C) => ({ env: c.env, settings: c.get("settings"), features: c.get("features"), origin: new URL(c.req.url).origin });
 export const on = (c: C, key: string) => isOn(key, c.get("features"));
 export const base = (c: C) => new URL(c.req.url).origin;
 
@@ -62,6 +62,7 @@ export function coreRoutes(app: Hono<AppEnv>) {
   // --- Sign in
   app.get("/login", (c) => {
     if (c.get("owner")) return c.redirect("/");
+    if (c.get("staffId")) return c.redirect("/crew");
     const nextUrl = c.req.query("next") ?? "/";
     return plainPage(c, "Sign in", html`<div class="card" style="max-width:420px;margin:1rem auto">
 <h1>Sign in</h1>
@@ -76,7 +77,14 @@ export function coreRoutes(app: Hono<AppEnv>) {
     const f = await c.req.parseBody();
     const nextUrl = safeNext(String(f.next ?? "/"));
     if (await tooManyTries(c.env.DB)) return c.redirect("/login?err=" + encodeURIComponent("Too many tries. Wait 15 minutes and try again."));
-    if (!checkPassword(c.env, String(f.email ?? ""), String(f.password ?? ""))) {
+    const isOwner = checkPassword(c.env, String(f.email ?? ""), String(f.password ?? ""));
+    const staffId = !isOwner && on(c, "staff") ? await checkStaff(c.env.DB, String(f.email ?? ""), String(f.password ?? "")) : null;
+    if (staffId) {
+      await startSession(c, f.remember === "1", staffId);
+      await audit(c.env.DB, "crew_signed_in", { who: `staff ${staffId}` });
+      return c.redirect("/crew");
+    }
+    if (!isOwner) {
       await audit(c.env.DB, "login_failed", { who: "someone", detail: (c.req.header("cf-connecting-ip") ?? "").slice(0, 60) });
       return c.redirect(`/login?next=${encodeURIComponent(nextUrl)}&err=` + encodeURIComponent("That email and password don't match."));
     }

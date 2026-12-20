@@ -3,12 +3,12 @@
  * Covers the demo path: login, sample data, the customer link, signing, paying, autopay, feature switches, renaming.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { getPlatformProxy } from "wrangler";
 import { app } from "../src/index";
 import { randomToken, sha256Hex } from "../src/lib/crypto";
 
-let proxy: Awaited<ReturnType<typeof getPlatformProxy>>;
+let proxy: any;
 let env: any;
 let cookie = "";
 const pass = randomToken(24); // made fresh each run, never stored
@@ -35,8 +35,10 @@ const count = async (sql: string, ...p: unknown[]) => Number(Object.values((awai
 beforeAll(async () => {
   proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", persist: false });
   env = { ...proxy.env, OWNER_EMAIL: "owner@greenguys.example", OWNER_PASSWORD: pass, DEMO_MODE: "on" };
-  const sql = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
-  for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await env.DB.prepare(stmt).run();
+  for (const file of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) {
+    const sql = readFileSync(`migrations/${file}`, "utf8").replace(/--.*$/gm, "");
+    for (const stmt of sql.split(/;\s*\n/).map((s: string) => s.trim()).filter(Boolean)) await env.DB.prepare(stmt).run();
+  }
 }, 60_000);
 afterAll(async () => { await proxy?.dispose(); });
 
@@ -140,12 +142,61 @@ describe("customer link, signing and paying", () => {
     const p: any = await one("SELECT * FROM payments WHERE invoice_id = ? ORDER BY id DESC LIMIT 1", inv.id);
     expect(p.amount_cents).toBe(due);
     expect(p.is_test).toBe(1);
+    const receipt: any = await one("SELECT * FROM messages WHERE template = 'receipt' ORDER BY id DESC LIMIT 1");
+    expect(receipt.body).toContain("http://localhost/c/"); // full links, so they work from a text or email
+    expect(receipt.status).toBe("held"); // demo mode: nothing goes out
     // Paying twice does nothing.
     await req(`/c/${t}/pay/${inv.id}`, { form: { kind: "card" } }, false);
     expect(await count("SELECT COUNT(*) FROM payments WHERE invoice_id = ? AND status = 'succeeded' AND id >= ?", inv.id, p.id)).toBe(1);
   });
   it("the failed autopay shows up for the owner", async () => {
     expect(await text("/payments")).toMatch(/declined|failed/i);
+  });
+});
+
+describe("crew logins, Spanish pages and review requests (built, off by default)", () => {
+  let crewCookie = "";
+  it("crew logins only work when the switch is on, and see only their day", async () => {
+    await req("/settings/features/staff", { form: { on: "1" } });
+    const h = await (await req("/settings/staff", { form: { name: "Sam Crew", email: "sam@crew.example" } })).text();
+    const pw = h.match(/Password: <code>([^<]+)<\/code>/)?.[1];
+    expect(pw).toBeTruthy();
+    const row: any = await one("SELECT pass_hash FROM staff WHERE email = 'sam@crew.example'");
+    expect(row.pass_hash).not.toContain(pw!); // only a hash is stored
+    const login = await req("/login", { form: { email: "sam@crew.example", password: pw! } }, false);
+    expect(login.headers.get("location")).toBe("/crew");
+    crewCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+    const asCrew = (path: string, init: any = {}) => req(path, { ...init, headers: { cookie: crewCookie } }, false);
+    const crew = await asCrew("/crew");
+    expect(crew.status).toBe(200);
+    const body = await crew.text();
+    expect(body).not.toMatch(/\$\d/); // never prices
+    for (const p of ["/", "/invoices", "/customers", "/settings", "/reports"]) expect((await asCrew(p)).headers.get("location"), p).toBe("/crew");
+    expect((await asCrew("/settings/data/wipe-sample", { method: "POST" })).status).toBe(403);
+    await asCrew("/crew/clock", { method: "POST" });
+    expect(await count("SELECT COUNT(*) FROM timesheets WHERE clock_out IS NULL")).toBe(1);
+    await req("/settings/features/staff", { form: {} });
+    expect((await asCrew("/crew")).status).toBe(404);
+    expect((await req("/login", { form: { email: "sam@crew.example", password: pw! } }, false)).headers.get("location")).toContain("err=");
+  });
+  it("Spanish customer pages when the switch is on and the customer prefers Spanish", async () => {
+    const cid = (await one("SELECT customer_id FROM customer_links WHERE token = 'demo-dana-whitfield-2026'") as any).customer_id;
+    await req("/settings/features/spanish", { form: { on: "1" } });
+    await req(`/customers/${cid}/edit`, { form: { name: "Dana Whitfield", language: "es" } });
+    const h = await (await req("/c/demo-dana-whitfield-2026", {}, false)).text();
+    expect(h).toContain('lang="es"');
+    expect(h).toContain("Próxima visita");
+    expect(h).toContain("Hola Dana");
+    await req("/settings/features/spanish", { form: {} });
+    expect(await (await req("/c/demo-dana-whitfield-2026", {}, false)).text()).toContain("Next visit");
+  });
+  it("review requests wait for the owner's OK", async () => {
+    await req("/settings/features/reviews", { form: { on: "1" } });
+    const inv: any = await one("SELECT i.id, (SELECT token FROM customer_links l WHERE l.customer_id = i.customer_id LIMIT 1) AS tk FROM invoices i WHERE status = 'sent' AND kind != 'deposit' AND customer_id NOT IN (SELECT customer_id FROM messages WHERE template = 'thank_you') LIMIT 1");
+    await req(`/c/${inv.tk}/pay/${inv.id}`, { form: { kind: "bank" } }, false);
+    const m: any = await one("SELECT * FROM messages WHERE template = 'thank_you' ORDER BY id DESC LIMIT 1");
+    expect(m.status).toBe("held");
+    await req("/settings/features/reviews", { form: {} });
   });
 });
 

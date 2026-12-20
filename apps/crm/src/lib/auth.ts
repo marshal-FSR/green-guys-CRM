@@ -9,17 +9,20 @@ const COOKIE = "gg_s";
 export const REMEMBER_DAYS = 90;
 export const SHORT_HOURS = 12;
 
-export async function isSignedIn(c: Context<AppEnv>): Promise<boolean> {
+/** Who is signed in on this browser: the owner, a crew member (staff login), or nobody. */
+export async function whoIsSignedIn(c: Context<AppEnv>): Promise<{ owner: boolean; staffId: number | null }> {
   const t = getCookie(c, COOKIE);
-  if (!t) return false;
-  const row = await first<{ expires_at: number }>(c.env.DB, "SELECT expires_at FROM sessions WHERE token_hash = ?", await sha256Hex(t));
-  return !!row && row.expires_at > Date.now();
+  if (!t) return { owner: false, staffId: null };
+  const row = await first<{ expires_at: number; staff_id: number | null }>(c.env.DB, "SELECT expires_at, staff_id FROM sessions WHERE token_hash = ?", await sha256Hex(t));
+  if (!row || row.expires_at <= Date.now()) return { owner: false, staffId: null };
+  return row.staff_id ? { owner: false, staffId: row.staff_id } : { owner: true, staffId: null };
 }
+export const isSignedIn = async (c: Context<AppEnv>) => (await whoIsSignedIn(c)).owner;
 
-export async function startSession(c: Context<AppEnv>, remember: boolean) {
+export async function startSession(c: Context<AppEnv>, remember: boolean, staffId: number | null = null) {
   const token = randomToken(40);
   const ms = remember ? REMEMBER_DAYS * 86_400_000 : SHORT_HOURS * 3_600_000;
-  await run(c.env.DB, "INSERT INTO sessions (token_hash, expires_at, created_at, device) VALUES (?,?,?,?)", await sha256Hex(token), Date.now() + ms, Date.now(), (c.req.header("user-agent") ?? "").slice(0, 200));
+  await run(c.env.DB, "INSERT INTO sessions (token_hash, expires_at, created_at, device, staff_id) VALUES (?,?,?,?,?)", await sha256Hex(token), Date.now() + ms, Date.now(), (c.req.header("user-agent") ?? "").slice(0, 200), staffId);
   setCookie(c, COOKIE, token, { httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", path: "/", maxAge: Math.floor(ms / 1000) });
 }
 
@@ -43,4 +46,18 @@ export function checkPassword(env: AppEnv["Bindings"], email: string, password: 
 export async function tooManyTries(db: D1Database): Promise<boolean> {
   const n = await val<number>(db, "SELECT COUNT(*) FROM audit_log WHERE action = 'login_failed' AND at > datetime('now', '-15 minutes')");
   return n > 10;
+}
+
+/** Crew passwords are stored only as a slow salted hash (PBKDF2, 100,000 rounds), never as the password itself. */
+export async function hashPassword(password: string, salt: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 100_000 }, key, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A crew member's email and password, or null. */
+export async function checkStaff(db: D1Database, email: string, password: string): Promise<number | null> {
+  const s = await first<{ id: number; pass_hash: string; salt: string }>(db, "SELECT id, pass_hash, salt FROM staff WHERE email = ? AND active = 1", email.trim().toLowerCase());
+  if (!s) return null;
+  return safeEqual(await hashPassword(password, s.salt), s.pass_hash) ? s.id : null;
 }

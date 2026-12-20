@@ -13,6 +13,8 @@ export type Env = {
   TWILIO_TOKEN?: string;
   TWILIO_FROM?: string;
   GOOGLE_ROUTES_KEY?: string;
+  /** The CRM's web address, for links in messages sent by the nightly jobs. */
+  PUBLIC_URL?: string;
 };
 
 export type Vars = {
@@ -20,6 +22,10 @@ export type Vars = {
   labels: Record<string, string>;
   settings: import("./settings").AllSettings;
   owner: boolean;
+  /** A crew member's id when a staff login is signed in (they only see /crew). */
+  staffId: number | null;
+  /** Customer page language: "es" when the Spanish feature is on and the customer prefers Spanish. */
+  lang: string;
   demo: boolean;
   path: string;
 };

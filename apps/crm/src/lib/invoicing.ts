@@ -9,6 +9,7 @@ import { queueMessage } from "./messages";
 import { customerToken } from "./links";
 import { chargeSaved, stripeOn } from "./stripe";
 import { addDays, seattleToday } from "./plans";
+import { isOn } from "./features";
 
 export const invoiceNumber = (id: number) => `GG-${1000 + id}`;
 
@@ -104,6 +105,12 @@ export async function recordPayment(x: Ctx, p: { invoiceId: number; amountCents:
     const token = await customerToken(db, inv.customer_id);
     const c = await first<any>(db, "SELECT name FROM customers WHERE id = ?", inv.customer_id);
     await queueMessage(x, { customerId: inv.customer_id, template: "receipt", vars: { first: firstName(c?.name), amount: fmt(p.amountCents), link: `/c/${token}/receipt/${r.id}` } });
+  }
+  // Review request after a job is paid in full (feature "reviews", off by default). It waits in the outbox for his OK.
+  if (t?.status === "paid" && inv.kind !== "deposit" && isOn("reviews", x.features)) {
+    const c = await first<any>(db, "SELECT name FROM customers WHERE id = ?", inv.customer_id);
+    const asked = await val<number>(db, "SELECT COUNT(*) FROM messages WHERE customer_id = ? AND template = 'thank_you' AND created_at > datetime('now','-180 days')", inv.customer_id);
+    if (!asked) await queueMessage(x, { customerId: inv.customer_id, template: "thank_you", waitForOk: true, vars: { first: firstName(c?.name), review_link: x.settings.business.reviewLink || "(add your Google review link in Settings → Business)" } });
   }
   return r.id;
 }

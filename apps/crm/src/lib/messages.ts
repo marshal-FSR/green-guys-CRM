@@ -43,13 +43,13 @@ export async function getTemplate(db: D1Database, key: string) {
   return row ?? DEFAULT_TEMPLATES.find((t) => t.key === key) ?? { subject: key, body: "" };
 }
 
-export type Ctx = { env: Env; settings: AllSettings; features: Record<string, boolean> };
+export type Ctx = { env: Env; settings: AllSettings; features: Record<string, boolean>; origin?: string };
 
 /**
  * Put a message in the outbox. Returns its id. It is only ever sent when demo mode is off AND the channel's feature is on
  * AND a sender is connected. Otherwise it waits, with the reason shown.
  */
-export async function queueMessage(x: Ctx, m: { customerId: number | null; template: string; vars: Record<string, any>; channel?: "email" | "sms"; to?: string | null }) {
+export async function queueMessage(x: Ctx, m: { customerId: number | null; template: string; vars: Record<string, any>; channel?: "email" | "sms"; to?: string | null; waitForOk?: boolean }) {
   const db = x.env.DB;
   let to = m.to ?? null;
   let channel = m.channel;
@@ -60,12 +60,16 @@ export async function queueMessage(x: Ctx, m: { customerId: number | null; templ
   }
   channel = channel ?? "email";
   const t = await getTemplate(db, m.template);
-  const vars = { business: x.settings.brand.name, ...m.vars };
+  // Links to the customer's page are written as full addresses so they work from an email or text.
+  const site = x.origin ?? x.env.PUBLIC_URL ?? "";
+  const vars: Record<string, any> = { business: x.settings.brand.name, ...m.vars };
+  for (const k of Object.keys(vars)) if (typeof vars[k] === "string" && /^\/(c|verify|request)\//.test(vars[k])) vars[k] = site + vars[k];
   const subject = fill(t.subject ?? "", vars);
   const body = fill(t.body, vars);
   const feature = channel === "email" ? "email" : "sms";
   let hold: string | null = null;
   if (isDemo(x.env)) hold = "Demo mode: not sent to real customers";
+  else if (m.waitForOk) hold = "Waiting for your OK";
   else if (!isOn(feature, x.features)) hold = `${channel === "email" ? "Email" : "Text"} sending is switched off`;
   else if (!to) hold = "No address on file";
   const after = channel === "sms" ? sendAfter(new Date(), seattleHour(), x.settings.quietHours) : null;

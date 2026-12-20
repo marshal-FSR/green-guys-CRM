@@ -7,7 +7,9 @@ import { secureHeaders } from "hono/secure-headers";
 import type { AppEnv, Env } from "./lib/env";
 import { isDemo } from "./lib/env";
 import { isOn, ownerOf } from "./lib/features";
-import { isSignedIn } from "./lib/auth";
+import { whoIsSignedIn } from "./lib/auth";
+import { customerFromToken } from "./lib/links";
+import { first } from "./lib/db";
 import { loadFeatures, loadLabels, loadSettings, DEFAULTS } from "./lib/settings";
 import { plainPage } from "./ui/layout";
 import { html } from "./ui/html";
@@ -28,6 +30,7 @@ import { reportRoutes } from "./routes/reports";
 import { jobRoutes } from "./routes/jobs";
 import { settingsRoutes } from "./routes/settings";
 import { extraRoutes } from "./routes/extras";
+import { crewRoutes } from "./routes/crew";
 import { nightly } from "./lib/nightly";
 
 export const app = new Hono<AppEnv>();
@@ -42,13 +45,21 @@ app.use("*", async (c, next) => {
   c.set("path", path);
   c.set("demo", isDemo(c.env));
   if (/^\/(static\/|robots\.txt$|sw\.js$|health$)/.test(path)) {
-    c.set("settings", DEFAULTS); c.set("features", {}); c.set("labels", {}); c.set("owner", false);
+    c.set("settings", DEFAULTS); c.set("features", {}); c.set("labels", {}); c.set("owner", false); c.set("staffId", null); c.set("lang", "en");
     return next();
   }
   const [settings, features, labels] = await Promise.all([loadSettings(c.env.DB), loadFeatures(c.env.DB), loadLabels(c.env.DB)]);
   c.set("settings", settings); c.set("features", features); c.set("labels", labels);
-  const owner = await isSignedIn(c);
+  const who = await whoIsSignedIn(c);
+  const owner = who.owner;
   c.set("owner", owner);
+  c.set("staffId", who.staffId && isOn("staff", features) ? who.staffId : null);
+  c.set("lang", "en");
+  const tok = path.match(/^\/c\/([A-Za-z0-9_-]{16,64})(\/|$)/)?.[1];
+  if (tok && isOn("spanish", features)) {
+    const cu = await customerFromToken(c.env.DB, tok);
+    if (cu && (await first<{ language: string }>(c.env.DB, "SELECT language FROM customers WHERE id = ?", cu.id))?.language === "es") c.set("lang", "es");
+  }
 
   // Feature switch: a page that belongs to a switched-off feature is gone (data is kept).
   const f = ownerOf(path);
@@ -56,7 +67,11 @@ app.use("*", async (c, next) => {
     c.status(404);
     return plainPage(c, "Turned off", html`<div class="card"><h1>This is turned off</h1><p>${f.name} is switched off.${owner ? html` Turn it on in <a href="/settings/features">Features</a>.` : ""}</p></div>`);
   }
-  if (!owner && !PUBLIC.some((re) => re.test(path))) {
+  // A crew login sees only its own day (/crew): never prices, customers' money or settings.
+  if (!owner && c.get("staffId") && !PUBLIC.some((re) => re.test(path)) && !/^\/(crew(\/.*)?|logout)$/.test(path)) {
+    return c.req.method === "GET" ? c.redirect("/crew") : c.text("Not allowed", 403);
+  }
+  if (!owner && !c.get("staffId") && !PUBLIC.some((re) => re.test(path))) {
     if (c.req.method === "GET") return c.redirect(`/login?next=${encodeURIComponent(path + (new URL(c.req.url).search || ""))}`);
     return c.text("Please sign in", 401);
   }
@@ -81,6 +96,7 @@ reportRoutes(app);
 jobRoutes(app);
 settingsRoutes(app);
 extraRoutes(app);
+crewRoutes(app);
 
 app.notFound((c) => { c.status(404); return plainPage(c, "Not found", html`<div class="card"><h1>Page not found</h1><p><a href="/">Go to Today</a></p></div>`); });
 app.onError((err, c) => {

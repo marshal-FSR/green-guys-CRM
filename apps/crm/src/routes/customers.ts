@@ -1,5 +1,6 @@
 /** Customers: list, new customer (one short form), the customer record with tabs and timeline, CSV import, saved views. */
 import type { Hono } from "hono";
+import { isOn } from "../lib/features";
 import type { AppEnv } from "../lib/env";
 import { html } from "../ui/html";
 import { page, w, statusPill, back, fl, type C } from "../ui/layout";
@@ -180,7 +181,7 @@ function pick(h){document.getElementById('lat').value=h.lat;document.getElementB
     if (tab === "overview") {
       body = html`<div class="grid two"><div class="card"><h2>Contact</h2><dl class="kv">${contacts.map((ct) => html`<dt>${fl(c, "customer", "phone", "Phone")}</dt><dd>${ct.phone ? html`<a href="tel:${ct.phone}">${ct.phone}</a> · <a href="sms:${ct.phone}">text</a>` : "-"}</dd><dt>${fl(c, "customer", "email", "Email")}</dt><dd>${ct.email ? html`<a href="mailto:${ct.email}">${ct.email}</a>` : "-"}</dd>`)}
 <dt>Since</dt><dd>${niceDate(cust.created_at.slice(0, 10), { month: "short", year: "numeric" })}</dd>${cust.source ? html`<dt>Came from</dt><dd>${cust.source}</dd>` : ""}${await customDisplay(c, "customer", id)}</dl>
-<details style="margin-top:.8rem"><summary>Edit contact</summary><form method="post" action="/customers/${id}/edit" enctype="multipart/form-data"><label>Name</label><input name="name" value="${cust.name}"><label>Phone</label><input name="phone" value="${contacts[0]?.phone ?? ""}"><label>Email</label><input name="email" type="email" value="${contacts[0]?.email ?? ""}">${await customInputs(c, "customer", id)}<p><button class="btn primary">Save</button></p></form></details></div>
+<details style="margin-top:.8rem"><summary>Edit contact</summary><form method="post" action="/customers/${id}/edit" enctype="multipart/form-data"><label>Name</label><input name="name" value="${cust.name}"><label>Phone</label><input name="phone" value="${contacts[0]?.phone ?? ""}"><label>Email</label><input name="email" type="email" value="${contacts[0]?.email ?? ""}">${isOn("spanish", c.get("features")) ? html`<label>Customer page language</label><select name="language"><option value="en">English</option><option value="es" ${cust.language === "es" ? "selected" : ""}>Español</option></select>` : ""}${await customInputs(c, "customer", id)}<p><button class="btn primary">Save</button></p></form></details></div>
 <div class="card"><h2>At a glance</h2><div class="stats"><div><div class="stat">${fmt(balance)}</div><div class="stat-label">Balance</div></div><div><div class="stat" style="font-size:1.2rem">${nextVisit ? niceDate(nextVisit.date) : "None"}</div><div class="stat-label">Next ${w(c, "Visit").toLowerCase()}</div></div></div>
 ${plans.map((p) => html`<p><a href="/plans/${p.id}">${p.name}</a> ${statusPill(p.status)} <small>${fmt(p.price_cents)} ${p.billing_mode === "flat_monthly" ? "per visit, billed evenly each month" : "per visit"}</small></p>`)}
 ${cust.autopay ? html`<p class="pill green">Autopay on</p>` : ""}
@@ -222,6 +223,7 @@ ${rows.length || sigs.length ? "" : html`<p class="empty">No signed documents ye
     const id = Number(c.req.param("id"));
     const f = await c.req.parseBody();
     await run(c.env.DB, "UPDATE customers SET name = ? WHERE id = ?", String(f.name).trim(), id);
+    if (f.language === "es" || f.language === "en") await run(c.env.DB, "UPDATE customers SET language = ? WHERE id = ?", f.language, id);
     const ct = await first<any>(c.env.DB, "SELECT id FROM contacts WHERE customer_id = ? ORDER BY is_primary DESC LIMIT 1", id);
     if (ct) await run(c.env.DB, "UPDATE contacts SET name = ?, phone = ?, email = ? WHERE id = ?", String(f.name).trim(), String(f.phone ?? "") || null, String(f.email ?? "") || null, ct.id);
     await saveCustom(c, "customer", id, f);

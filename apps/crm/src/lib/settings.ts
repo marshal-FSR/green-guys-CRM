@@ -9,7 +9,7 @@ export type Business = {
   workStart: string; workEnd: string; workDays: number[]; lunchMinutes: number; crewSize: number; crews: number;
   crewHourCents: number; marginFloorPct: number; depositPct: number; rainRuleIn: number; taxFallbackPct: number;
   base: { lat: number; lng: number; label: string }; serviceArea: [number, number][] | null; smallAddonCents: number;
-  quoteValidDays: number; paymentTermsDays: number; closedDates: string[];
+  quoteValidDays: number; paymentTermsDays: number; closedDates: string[]; reviewLink: string;
 };
 export type AllSettings = {
   brand: Brand; business: Business;
@@ -29,7 +29,7 @@ export const DEFAULT_BUSINESS: Business = {
   workStart: "08:00", workEnd: "16:30", workDays: [1, 2, 3, 4, 5], lunchMinutes: 30, crewSize: 1, crews: 1,
   crewHourCents: 4500, marginFloorPct: 35, depositPct: 30, rainRuleIn: 0.25, taxFallbackPct: 10.35,
   base: { lat: 47.6687, lng: -122.3767, label: "Ballard (home base)" }, serviceArea: null, smallAddonCents: 50000,
-  quoteValidDays: 30, paymentTermsDays: 15,
+  quoteValidDays: 30, paymentTermsDays: 15, reviewLink: "",
   closedDates: ["2026-12-25", "2027-01-01", "2027-05-31", "2027-07-05", "2027-09-06", "2027-11-25", "2027-11-26", "2027-12-24", "2027-12-31"],
 };
 export const ALL_CARDS = ["today_route", "weather", "money_due", "quotes_waiting", "new_requests", "week_hours", "skips_waiting", "proposals"];
