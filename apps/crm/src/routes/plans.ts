@@ -119,14 +119,16 @@ ${on(c, "time_learning") ? html`<dt>Time on site</dt><dd>${learned.minutes} min 
   // --- Skip and pause requests from customers
   app.get("/skips", async (c) => {
     const rows = await all<any>(c.env.DB, "SELECT s.*, c.name FROM skip_requests s JOIN customers c ON c.id = s.customer_id ORDER BY s.status = 'waiting' DESC, s.id DESC LIMIT 100");
-    return page(c, "Skip requests", html`<h1>Skip and pause requests</h1><div class="card list">${rows.map((r) => html`<div class="item"><div class="spread"><span class="t">${r.name}: ${r.kind} ${r.from_date ? niceDate(r.from_date) : ""}${r.to_date && r.to_date !== r.from_date ? ` to ${niceDate(r.to_date)}` : ""}</span>${statusPill(r.status)}</div>${r.note ? html`<small>${r.note}</small>` : ""}
+    return page(c, "Skip requests", html`<h1>Skip, move and pause requests</h1><div class="card list">${rows.map((r) => html`<div class="item"><div class="spread"><span class="t">${r.name}: ${r.kind} ${r.from_date ? niceDate(r.from_date) : ""}${r.to_date && r.to_date !== r.from_date ? ` to ${niceDate(r.to_date)}` : ""}</span>${statusPill(r.status)}</div>${r.note ? html`<small>${r.note}</small>` : ""}
 ${r.status === "waiting" ? html`<form method="post" action="/skips/${r.id}/approve" class="row" style="margin-top:.4rem"><button class="btn small primary">Approve</button><button class="btn small" formaction="/skips/${r.id}/decline">Decline</button></form>` : ""}</div>`)}${rows.length ? "" : html`<p class="empty">No requests.</p>`}</div>`, { active: "plans" });
   });
   app.post("/skips/:id/approve", async (c) => {
     const id = Number(c.req.param("id"));
     const r = await first<any>(c.env.DB, "SELECT * FROM skip_requests WHERE id = ?", id);
     if (!r) return c.notFound();
-    if (r.kind === "skip") {
+    if (r.kind === "move") {
+      if (r.visit_id && r.to_date) await run(c.env.DB, "UPDATE visits SET date = ?, position = 99, skip_requested = 0 WHERE id = ? AND status = 'scheduled'", r.to_date, r.visit_id);
+    } else if (r.kind === "skip") {
       if (r.visit_id) await run(c.env.DB, "UPDATE visits SET status = 'skipped' WHERE id = ? AND status = 'scheduled'", r.visit_id);
       else await run(c.env.DB, "UPDATE visits SET status = 'skipped' WHERE customer_id = ? AND date >= ? AND date <= ? AND status = 'scheduled' AND plan_id IS NOT NULL", r.customer_id, r.from_date, r.to_date ?? r.from_date);
     } else {

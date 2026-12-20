@@ -130,6 +130,26 @@ td.num,th.num{text-align:right;white-space:nowrap}
 .cust-top{background:var(--green);color:#fff;padding:1rem;text-align:center}
 .cust-top .brandmark{justify-content:center}
 .cust main{max-width:640px}
+.ctabs{display:flex;gap:.3rem;margin:0 0 1rem;background:#fff;border-radius:14px;padding:.3rem;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.ctabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:.1rem;padding:.45rem .2rem;border-radius:10px;text-decoration:none;color:var(--charcoal);font-size:.78rem;font-weight:600;min-width:0}
+.ctabs a .ci{font-size:1.25rem;line-height:1}
+.ctabs a.on{background:var(--green);color:#fff}
+@media (max-width:699px){.ctabs{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;z-index:20;padding:.3rem .3rem calc(.3rem + env(safe-area-inset-bottom));box-shadow:0 -1px 6px rgba(0,0,0,.12)}.cust main{padding-bottom:5.5rem}}
+.cust .list div.item{padding:.8rem .2rem;border-bottom:1px solid #f0ebe2}.cust .list div.item:last-child{border-bottom:0}
+.todo{border-left:5px solid var(--leaf)}
+.todo-row{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.6rem 0;border-top:1px solid #f0ebe2;text-decoration:none;color:inherit;font-weight:600}
+.allset{background:#e9f4e4;color:#25652f;border-radius:12px;padding:.7rem 1rem;font-weight:600}
+a.card.live{display:block;text-decoration:none;color:#fff;background:var(--green)}
+.up{padding:.8rem 0;border-top:1px solid #f0ebe2}.up:first-of-type{border-top:0}
+.up-t{font-weight:700;font-size:1.05rem}
+.cal-wrap{display:grid;grid-template-columns:1fr;gap:1rem}
+@media (min-width:560px){.cal-wrap{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
+.cal{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font-size:.85rem}
+.cal caption{font-weight:700;padding-bottom:.3rem;text-align:left}
+.cal th{font-weight:600;color:#7a7468;padding:.15rem 0;border:0}
+.cal td{padding:.3rem 0;border:0}
+.cal td.has{background:var(--green);color:#fff;font-weight:700;border-radius:999px}
+.cal td.today:not(.has){outline:2px solid var(--leaf);border-radius:999px}
 .weather{display:flex;gap:.6rem}
 .weather .wd{flex:1;background:var(--sand);border-radius:12px;padding:.6rem;text-align:center}
 .weather .wd.wet{background:#e3effa}

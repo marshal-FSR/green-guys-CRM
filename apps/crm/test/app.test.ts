@@ -191,6 +191,92 @@ describe("crew logins, Spanish pages and review requests (built, off by default)
     expect((await asCrew("/crew")).status).toBe(404);
     expect((await req("/login", { form: { email: "sam@crew.example", password: pw! } }, false)).headers.get("location")).toContain("err=");
   });
+  it("the customer page shows the schedule, upgrades, billing and their details", async () => {
+    const T = "demo-dana-whitfield-2026";
+    const home = await (await req(`/c/${T}`, {}, false)).text();
+    for (const tab of ["Schedule", "Upgrades", "Billing", "Account"]) expect(home, tab).toContain(`>${tab}</span>`);
+    expect((await req(`/c/${T}/schedule`, {}, false)).status).toBe(200);
+    const ics = await req(`/c/${T}/calendar.ics`, {}, false);
+    expect(ics.headers.get("content-type")).toContain("text/calendar");
+    expect(await ics.text()).toContain("BEGIN:VCALENDAR");
+    expect(await (await req(`/c/${T}/services`, {}, false)).text()).toContain("Ask for this");
+    expect(await (await req(`/c/${T}/billing`, {}, false)).text()).toContain("You owe");
+    const acct = await (await req(`/c/${T}/account`, {}, false)).text();
+    expect(acct).toContain("Gate code");
+    const gate: any = await one("SELECT p.gate_code FROM properties p JOIN customer_links l ON l.customer_id = p.customer_id WHERE l.token = ? AND p.gate_code IS NOT NULL", T);
+    if (gate) expect(acct).not.toContain(`value="${gate.gate_code}"`); // a gate code is never shown back on a no-password page
+    expect((await req("/c/not-a-real-link-1234567/schedule", {}, false)).status).toBe(404);
+  });
+  it("a customer asks to move a visit; nothing moves until the owner approves", async () => {
+    const T = "demo-dana-whitfield-2026";
+    const v: any = await one("SELECT v.* FROM visits v JOIN customer_links l ON l.customer_id = v.customer_id WHERE l.token = ? AND v.status = 'scheduled' AND v.proposed = 0 AND v.date > date('now','+2 days') ORDER BY v.date LIMIT 1", T);
+    expect(v).toBeTruthy();
+    const d = new Date(`${v.date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 2);
+    const wanted = d.toISOString().slice(0, 10);
+    const bad = await req(`/c/${T}/move`, { form: { visit_id: String(v.id), date: "2020-01-01" } }, false);
+    expect(decodeURIComponent(bad.headers.get("location") ?? "")).toContain("after today");
+    await req(`/c/${T}/move`, { form: { visit_id: String(v.id), date: wanted } }, false);
+    expect(((await one("SELECT date FROM visits WHERE id = ?", v.id)) as any).date).toBe(v.date); // not moved yet
+    const ask: any = await one("SELECT * FROM skip_requests WHERE visit_id = ? AND kind = 'move' AND status = 'waiting'", v.id);
+    expect(ask.to_date).toBe(wanted);
+    await req(`/c/${T}/move`, { form: { visit_id: String(v.id), date: wanted } }, false); // asking twice doesn't pile up
+    expect(await count("SELECT COUNT(*) n FROM skip_requests WHERE visit_id = ? AND kind = 'move'", v.id)).toBe(1);
+    await req(`/skips/${ask.id}/approve`, { form: {} });
+    expect(((await one("SELECT date FROM visits WHERE id = ?", v.id)) as any).date).toBe(wanted);
+    await env.DB.prepare("UPDATE visits SET date = ? WHERE id = ?").bind(v.date, v.id).run();
+  });
+  it("asking for an upgrade makes a work request, never a charge", async () => {
+    const T = "demo-dana-whitfield-2026";
+    const item: any = await one("SELECT id, name FROM price_book_items WHERE name = 'Core aeration'");
+    const before = await count("SELECT COUNT(*) n FROM invoices"), pays = await count("SELECT COUNT(*) n FROM payments");
+    await req(`/c/${T}/services/${item.id}`, { form: {} }, false);
+    await req(`/c/${T}/services/${item.id}`, { form: {} }, false);
+    expect(await count("SELECT COUNT(*) n FROM requests WHERE source = 'upgrade' AND need LIKE 'Upgrade: Core aeration%'")).toBe(1);
+    expect(await count("SELECT COUNT(*) n FROM invoices")).toBe(before);
+    expect(await count("SELECT COUNT(*) n FROM payments")).toBe(pays);
+    expect(await (await req(`/c/${T}/services`, {}, false)).text()).toContain("Asked ✓");
+    const hidden: any = await one("SELECT id FROM price_book_items WHERE name = 'General labor'");
+    await req(`/c/${T}/services/${hidden.id}`, { form: {} }, false);
+    expect(await count("SELECT COUNT(*) n FROM requests WHERE need LIKE 'Upgrade: General labor%'")).toBe(0);
+  });
+  it("customers update their own details; a blank gate code keeps the one on file", async () => {
+    const T = "demo-dana-whitfield-2026";
+    const p: any = await one("SELECT p.* FROM properties p JOIN customer_links l ON l.customer_id = p.customer_id WHERE l.token = ? ORDER BY p.id LIMIT 1", T);
+    await env.DB.prepare("UPDATE properties SET gate_code = '4411' WHERE id = ?").bind(p.id).run();
+    await req(`/c/${T}/account/property/${p.id}`, { form: { gate_code: "", dog: "Two cats", parking: "", preferences: "Side gate sticks" } }, false);
+    let now: any = await one("SELECT * FROM properties WHERE id = ?", p.id);
+    expect([now.gate_code, now.dog, now.preferences]).toEqual(["4411", "Two cats", "Side gate sticks"]);
+    await req(`/c/${T}/account/property/${p.id}`, { form: { gate_code: "9090", dog: "Two cats" } }, false);
+    now = await one("SELECT * FROM properties WHERE id = ?", p.id);
+    expect(now.gate_code).toBe("9090");
+    const other: any = await one("SELECT id, dog FROM properties WHERE customer_id != ? LIMIT 1", p.customer_id);
+    await req(`/c/${T}/account/property/${other.id}`, { form: { dog: "HACKED" } }, false); // someone else's property
+    expect(((await one("SELECT dog FROM properties WHERE id = ?", other.id)) as any).dog).toBe(other.dog);
+    const badEmail = await req(`/c/${T}/account/contact`, { form: { phone: "", email: "nope" } }, false);
+    expect(decodeURIComponent(badEmail.headers.get("location") ?? "")).toContain("doesn't look right");
+    await env.DB.prepare("UPDATE properties SET gate_code = ?, dog = ?, parking = ?, preferences = ? WHERE id = ?").bind(p.gate_code, p.dog, p.parking, p.preferences, p.id).run();
+  });
+  it("thumbs down on a visit lands in the owner's work requests", async () => {
+    const T = "demo-dana-whitfield-2026";
+    const v: any = await one("SELECT v.id FROM visits v JOIN customer_links l ON l.customer_id = v.customer_id WHERE l.token = ? AND v.status = 'done' ORDER BY v.date DESC LIMIT 1", T);
+    expect(v).toBeTruthy();
+    expect(await (await req(`/c/${T}/visit/${v.id}`, {}, false)).text()).toContain("How did we do?");
+    await req(`/c/${T}/visit/${v.id}/feedback`, { form: { r: "down", note: "Missed the strip by the fence" } }, false);
+    expect(((await one("SELECT rating FROM visits WHERE id = ?", v.id)) as any).rating).toBe(-1);
+    expect(await count("SELECT COUNT(*) n FROM requests WHERE source = 'problem' AND need LIKE '%Missed the strip%'")).toBe(1);
+    await req(`/c/${T}/visit/${v.id}/feedback`, { form: { r: "up" } }, false);
+    expect(((await one("SELECT rating FROM visits WHERE id = ?", v.id)) as any).rating).toBe(1);
+    await env.DB.prepare("UPDATE visits SET rating = NULL, rating_note = NULL WHERE id = ?").bind(v.id).run();
+    await env.DB.prepare("DELETE FROM requests WHERE source IN ('problem','upgrade')").run();
+  });
+  it("turning a customer-page switch off removes its tab and its page", async () => {
+    const T = "demo-dana-whitfield-2026";
+    await req("/settings/features/portal_upgrades", { form: {} });
+    expect((await req(`/c/${T}/services`, {}, false)).status).toBe(404);
+    expect(await (await req(`/c/${T}`, {}, false)).text()).not.toContain(`/c/${T}/services`);
+    await req("/settings/features/portal_upgrades", { form: { on: "1" } });
+    expect((await req(`/c/${T}/services`, {}, false)).status).toBe(200);
+  });
   it("Spanish customer pages when the switch is on and the customer prefers Spanish", async () => {
     const cid = (await one("SELECT customer_id FROM customer_links WHERE token = 'demo-dana-whitfield-2026'") as any).customer_id;
     await req("/settings/features/spanish", { form: { on: "1" } });

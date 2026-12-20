@@ -247,7 +247,7 @@ async function hoursCard(c: C, today: string) {
 async function skipsCard(c: C) {
   const rows = await all<any>(c.env.DB, "SELECT s.*, c.name FROM skip_requests s JOIN customers c ON c.id = s.customer_id WHERE s.status = 'waiting' ORDER BY s.created_at LIMIT 5");
   if (!rows.length) return "";
-  return html`<div class="card"><h2>Skip requests</h2><div class="list">${rows.map((r) => html`<div class="item"><div class="t">${r.name}</div><small>${r.kind === "pause" ? "Pause" : "Skip"} ${r.from_date ? niceDate(r.from_date) : ""}${r.to_date && r.to_date !== r.from_date ? ` to ${niceDate(r.to_date)}` : ""}: ${r.note ?? ""}</small>
+  return html`<div class="card"><h2>Skip and move requests</h2><div class="list">${rows.map((r) => html`<div class="item"><div class="t">${r.name}</div><small>${r.kind === "pause" ? "Pause" : r.kind === "move" ? "Move" : "Skip"} ${r.from_date ? niceDate(r.from_date) : ""}${r.to_date && r.to_date !== r.from_date ? ` to ${niceDate(r.to_date)}` : ""}: ${r.note ?? ""}</small>
 <form method="post" action="/skips/${r.id}/approve" class="row" style="margin-top:.4rem"><button class="btn small primary">Approve</button><button class="btn small" formaction="/skips/${r.id}/decline">Decline</button></form></div>`)}</div></div>`;
 }
 

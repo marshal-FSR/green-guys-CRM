@@ -57,6 +57,7 @@ export async function ensureBasics(db: D1Database) {
   }
   if (!(await val<number>(db, "SELECT COUNT(*) FROM price_book_items"))) {
     for (const p of PRICE_BOOK) await run(db, "INSERT INTO price_book_items (name, category, unit, cost_cents, price_cents, minutes_per_unit, taxable, recurring_default, measure, weather_sensitive, is_guess) VALUES (?,?,?,?,?,?,?,?,?,?,1)", ...p);
+    await run(db, "UPDATE price_book_items SET show_on_portal = 0 WHERE name = 'General labor'");
   }
 }
 

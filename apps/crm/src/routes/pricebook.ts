@@ -37,16 +37,17 @@ function fields(i: any) {
 <div><label>Crew minutes per unit</label><input name="minutes" type="number" step="any" value="${i.minutes_per_unit ?? ""}"></div>
 <div><label>Fill quantity from</label><select name="measure">${MEASURES.map(([v, l]) => html`<option value="${v}" ${(i.measure ?? "") === v ? "selected" : ""}>${l}</option>`)}</select></div>
 <div><label>Usually repeats</label><select name="recurring">${RECURRING_CHOICES.map(([v, l]) => html`<option value="${v}" ${(i.recurring_default ?? "") === v ? "selected" : ""}>${l}</option>`)}</select></div>
-<div><label class="check" style="margin-top:2rem"><input type="checkbox" name="taxable" value="1" ${i.taxable === 0 ? "" : "checked"}> Taxable</label><label class="check"><input type="checkbox" name="weather" value="1" ${i.weather_sensitive ? "checked" : ""}> Moves for rain</label></div>`;
+<div><label class="check" style="margin-top:2rem"><input type="checkbox" name="taxable" value="1" ${i.taxable === 0 ? "" : "checked"}> Taxable</label><label class="check"><input type="checkbox" name="weather" value="1" ${i.weather_sensitive ? "checked" : ""}> Moves for rain</label><label class="check"><input type="checkbox" name="portal" value="1" ${i.show_on_portal === 0 ? "" : "checked"}> Show on customer page</label></div>
+<div style="grid-column:1/-1"><label>One line for customers (optional)</label><input name="blurb" value="${i.blurb ?? ""}" maxlength="160" placeholder="e.g. Fresh bark in the beds: fewer weeds, looks sharp"></div>`;
 }
 
 async function save(db: D1Database, id: number | null, f: Record<string, any>) {
   const price = Math.round(Number(String(f.price).replace(/[$,]/g, "")) * 10000) / 100; // keep fractions of a cent for per-sq-ft prices
   const cost = Math.round(Number(String(f.cost || "0").replace(/[$,]/g, "")) * 10000) / 100;
   if (!Number.isFinite(price)) return;
-  const vals = [String(f.name).trim(), String(f.category ?? "").trim() || null, String(f.unit), Number.isFinite(cost) ? cost : 0, price, Number(f.minutes) || 0, f.taxable === "1" ? 1 : 0, String(f.recurring ?? "") || null, String(f.measure ?? "") || null, f.weather === "1" ? 1 : 0];
-  if (id) await run(db, "UPDATE price_book_items SET name=?, category=?, unit=?, cost_cents=?, price_cents=?, minutes_per_unit=?, taxable=?, recurring_default=?, measure=?, weather_sensitive=?, is_guess=0 WHERE id = ?", ...vals, id);
-  else await run(db, "INSERT INTO price_book_items (name, category, unit, cost_cents, price_cents, minutes_per_unit, taxable, recurring_default, measure, weather_sensitive, is_guess) VALUES (?,?,?,?,?,?,?,?,?,?,0)", ...vals);
+  const vals = [String(f.name).trim(), String(f.category ?? "").trim() || null, String(f.unit), Number.isFinite(cost) ? cost : 0, price, Number(f.minutes) || 0, f.taxable === "1" ? 1 : 0, String(f.recurring ?? "") || null, String(f.measure ?? "") || null, f.weather === "1" ? 1 : 0, f.portal === "1" ? 1 : 0, String(f.blurb ?? "").trim().slice(0, 160) || null];
+  if (id) await run(db, "UPDATE price_book_items SET name=?, category=?, unit=?, cost_cents=?, price_cents=?, minutes_per_unit=?, taxable=?, recurring_default=?, measure=?, weather_sensitive=?, show_on_portal=?, blurb=?, is_guess=0 WHERE id = ?", ...vals, id);
+  else await run(db, "INSERT INTO price_book_items (name, category, unit, cost_cents, price_cents, minutes_per_unit, taxable, recurring_default, measure, weather_sensitive, show_on_portal, blurb, is_guess) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)", ...vals);
   await audit(db, id ? "price_changed" : "price_added", { entity: "price_book", entityId: id ?? "", detail: `${vals[0]}: ${fmt(price)} ${vals[2]}` });
 }
 export { parseDollars };

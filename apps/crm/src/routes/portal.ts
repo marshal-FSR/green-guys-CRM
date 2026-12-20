@@ -12,6 +12,9 @@ import { checkout, ensureStripeCustomer, setupCheckout, stripeOn, stripeMode, ge
 import { forecast, weatherIcon } from "../lib/weather";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { niceDate, on, base, x } from "./core";
+import { portalNav } from "./portal-more";
+import { blurbFor, planProgress, seasonalPicks, todoList, upgradeEstimate } from "../lib/portal";
+import { describeMonths } from "../lib/plans";
 
 const AUTOPAY_CONSENT = (name: string) => `I authorize ${name} to charge the card or bank account I save here for each invoice when it is approved (per visit or monthly, as my plan says). I can turn autopay off anytime on this page. Bank payments follow Nacha rules.`;
 
@@ -35,16 +38,29 @@ export function portalRoutes(app: Hono<AppEnv>) {
     const renewals = on(c, "renewals") ? await val<number>(db, "SELECT COUNT(*) FROM quotes WHERE customer_id = ? AND kind = 'renewal' AND status IN ('sent','opened')", cu.id) : 0;
     const addons = on(c, "enhancements") ? await all<any>(db, "SELECT q.* FROM quotes q WHERE q.customer_id = ? AND q.kind = 'addon' AND q.status IN ('sent','opened')", cu.id) : [];
     const plan = await first<any>(db, "SELECT * FROM service_plans WHERE customer_id = ? AND status IN ('active','paused') LIMIT 1", cu.id);
-    return customerPage(c, "Your page", html`<h1>Hi ${firstName(cu.name)}</h1>
+    const bal = (i: any) => Math.max(0, i.total_cents - i.paid_cents - i.deposit_applied_cents);
+    const todos = todoList(t, { invoices: on(c, "payments") ? invs.map((i) => ({ id: i.id, number: i.number, balance: bal(i), overdue: displayStatus(i, today) === "overdue" })) : [], quotes: [...quotes.filter((q) => q.kind !== "addon"), ...addons] });
+    const year = today.slice(0, 4);
+    const doneYear = plan ? await val<number>(db, "SELECT COUNT(*) FROM visits WHERE plan_id = ? AND status = 'done' AND date LIKE ?", plan.id, `${year}%`) : 0;
+    const leftYear = plan ? await val<number>(db, "SELECT COUNT(*) FROM visits WHERE plan_id = ? AND status = 'scheduled' AND proposed = 0 AND date >= ? AND date LIKE ?", plan.id, today, `${year}%`) : 0;
+    const todayVisit = await first<any>(db, "SELECT * FROM visits WHERE customer_id = ? AND date = ? AND status IN ('in_progress','done') ORDER BY id DESC LIMIT 1", cu.id, today);
+    const prop = on(c, "portal_upgrades") ? await first<any>(db, "SELECT * FROM properties WHERE customer_id = ? ORDER BY id LIMIT 1", cu.id) : null;
+    const picks = on(c, "portal_upgrades") ? seasonalPicks(Number(today.slice(5, 7)), await all<any>(db, "SELECT * FROM price_book_items WHERE active = 1 AND show_on_portal = 1 ORDER BY category, name"), 2) : [];
+    let freq = ""; try { freq = plan ? describeMonths(JSON.parse(plan.frequency_by_month)) : ""; } catch { /* older plans */ }
+    return customerPage(c, "Your page", html`${portalNav(c, t, "home")}<h1>Hi ${firstName(cu.name)}</h1>
+${todos.length ? html`<div class="card todo"><h2 class="mt0">${todos.length === 1 ? "One thing needs you" : `${todos.length} things need you`}</h2>${todos.map((d) => html`<a class="todo-row" href="${d.href}"><span>${d.kind === "pay" ? "💳" : d.kind === "renew" ? "🔁" : d.kind === "addon" ? "🌱" : "✍️"} ${d.label}</span><span class="btn small primary">${d.cta}</span></a>`)}</div>` : html`<p class="allset">✓ You're all set. Nothing needs you right now.</p>`}
+${todayVisit ? html`<a class="card live" href="/c/${t}/visit/${todayVisit.id}"><strong>${todayVisit.status === "done" ? "✅ We finished at your place today" : "🌿 We're at your place right now"}</strong><br><small>${todayVisit.title}${todayVisit.status === "done" ? " · See what we did" : ""}</small></a>` : ""}
 <div class="card"><h2 class="mt0">Next visit</h2>${next ? html`<div class="big-num" style="font-size:1.7rem">${niceDate(next.date, { weekday: "long", month: "long", day: "numeric" })}</div><p class="mb0">${next.title} at ${next.address.split(",")[0]}${wx ? html` · ${weatherIcon(wx.code, wx.precip_in)} ${wx.hi_f != null ? `${Math.round(wx.hi_f)}°` : ""}` : ""}</p>
 ${moved ? html`<p class="warn" style="margin:.6rem 0 0">🌧️ Moved for rain (${moved.detail}). Nothing for you to do.</p>` : ""}` : html`<p class="muted mb0">Nothing scheduled right now.</p>`}
-${on(c, "skips") && plan ? html`<p class="mb0" style="margin-top:.6rem"><a href="/c/${t}/skip">Away? Ask to skip or pause</a></p>` : ""}</div>
-${quotes.length ? html`<div class="card"><h2 class="mt0">Waiting for you</h2>${quotes.map((q) => html`<a class="btn primary big" style="margin-bottom:.5rem" href="/c/${t}/quote/${q.id}">${q.kind === "renewal" ? "Review next season's plan" : `Review and sign: ${q.title}`}</a>`)}</div>` : ""}
+<p class="mb0 row" style="margin-top:.6rem">${on(c, "portal_schedule") ? html`<a href="/c/${t}/schedule">See your full schedule</a>` : ""}${on(c, "skips") && plan ? html`<a href="/c/${t}/skip">Away? Ask to skip or pause</a>` : ""}</p></div>
+${plan ? html`<div class="card"><div class="spread"><h2 class="mt0 mb0">Your plan</h2>${statusPill(plan.status)}</div><p style="margin:.4rem 0"><strong>${plan.name}</strong>${freq ? html`<br><span class="muted">${freq}</span>` : ""}</p>
+<p class="mb0">${plan.billing_mode === "flat_monthly" ? html`${fmt(Math.round(plan.season_total_cents / 12))} a month, the same every month` : html`${fmt(plan.price_cents)} per visit`}<br><small class="muted">${plan.status === "paused" ? `Paused${plan.paused_until ? ` until ${niceDate(plan.paused_until)}` : ""}.` : planProgress(doneYear, leftYear)}</small></p></div>` : ""}
 ${addons.map((a) => html`<div class="card"><h2 class="mt0">Suggested: ${a.title}</h2><p>${a.notes ?? "We noticed this during your last visit."}</p><a class="btn" href="/c/${t}/quote/${a.id}">See price</a></div>`)}
 ${on(c, "invoices") ? html`<div class="card"><h2 class="mt0">Balance</h2><div class="big-num">${fmt(balance)}</div>
 ${invs.map((i) => html`<div class="spread" style="padding:.5rem 0;border-bottom:1px solid #f0ebe2"><span>${i.number} ${statusPill(displayStatus(i, today))}<br><small class="muted">${i.due_date ? `due ${niceDate(i.due_date)}` : ""}</small></span><a class="btn primary" href="/c/${t}/invoice/${i.id}">Pay ${fmt(Math.max(0, i.total_cents - i.paid_cents - i.deposit_applied_cents))}</a></div>`)}
-${on(c, "autopay") ? html`<p class="mb0" style="margin-top:.6rem">${cu.autopay ? html`✓ Autopay is on. <a href="/c/${t}/autopay">Manage</a>` : html`<a href="/c/${t}/autopay">Set up autopay</a> so you never have to think about it.`}</p>` : ""}</div>` : ""}
+${on(c, "autopay") ? html`<p class="mb0" style="margin-top:.6rem">${cu.autopay ? html`✓ Autopay is on. <a href="/c/${t}/autopay">Manage</a>` : html`<a href="/c/${t}/autopay">Set up autopay</a> so you never have to think about it.`}</p>` : ""}<p class="mb0" style="margin-top:.4rem"><a href="/c/${t}/billing">Invoices and receipts</a></p></div>` : ""}
 ${renewals ? html`<div class="card"><a href="/c/${t}/renew">Your plan for next season is ready →</a></div>` : ""}
+${picks.length ? html`<div class="card"><div class="spread"><h2 class="mt0 mb0">Good this time of year</h2><a href="/c/${t}/services">See all</a></div>${picks.map((i) => html`<a class="up" href="/c/${t}/services" style="display:block;text-decoration:none;color:inherit"><div class="up-t">${i.name}</div><small class="muted">${blurbFor(i)}</small><br><strong>${upgradeEstimate(i, prop).text}</strong></a>`)}</div>` : ""}
 <div class="card"><h2 class="mt0">Recent visits</h2>${photos.length ? html`<div class="photos" style="margin-bottom:.6rem">${photos.map((p) => html`<a href="/c/${t}/visit/${p.visit_id}"><img src="/photo/${p.id}?t=${t}" alt="${p.kind} photo" loading="lazy"></a>`)}</div>` : ""}
 <div class="list">${history.map((v) => html`<a class="item" href="/c/${t}/visit/${v.id}"><div class="t">${niceDate(v.date)} · ${v.title}</div>${v.photos ? html`<small>📷 ${v.photos} photos</small>` : ""}</a>`)}</div>${history.length ? "" : html`<p class="empty">No visits yet.</p>`}</div>
 ${docs.length ? html`<div class="card"><h2 class="mt0">Your documents</h2>${docs.map((d) => html`<p><a href="/c/${t}/doc/${d.id}">📄 ${d.name}</a></p>`)}</div>` : ""}
@@ -61,7 +77,10 @@ ${on(c, "requests") ? html`<form class="card" method="post" action="/c/${t}/requ
     const list = JSON.parse(v.checklist ?? "[]") as { t: string; done: boolean }[];
     return customerPage(c, v.title, html`<p><a href="/c/${t}">← Back</a></p><h1>${v.title}</h1><p class="muted">${niceDate(v.date, { weekday: "long", month: "long", day: "numeric" })} · ${v.address.split(",")[0]}</p>
 ${v.status === "done" ? html`<div class="card"><h2 class="mt0">What we did</h2><ul>${list.filter((i) => i.done).map((i) => html`<li>${i.t}</li>`)}</ul>${v.customer_notes ? html`<p>${v.customer_notes}</p>` : ""}</div>` : html`<p>${statusPill(v.status)}</p>`}
-${photos.length ? html`<div class="card"><h2 class="mt0">Photos</h2><div class="photos">${photos.map((p) => html`<figure style="margin:0"><img src="/photo/${p.id}?t=${t}" alt="${p.kind} photo"><figcaption><small>${p.kind}</small></figcaption></figure>`)}</div></div>` : ""}`);
+${photos.length ? html`<div class="card"><h2 class="mt0">Photos</h2><div class="photos">${photos.map((p) => html`<figure style="margin:0"><img src="/photo/${p.id}?t=${t}" alt="${p.kind} photo"><figcaption><small>${p.kind}</small></figcaption></figure>`)}</div></div>` : ""}
+${v.status === "done" && on(c, "portal_feedback") ? html`<div class="card" id="fb"><h2 class="mt0">How did we do?</h2>${v.rating === 1 ? html`<p class="flash mb0">👍 You said it looked great. Thank you!</p>` : v.rating === -1 ? html`<p class="warn mb0">You told us something wasn't right${v.rating_note ? `: "${v.rating_note}"` : ""}. We're on it.</p>`
+        : html`<form method="post" action="/c/${t}/visit/${v.id}/feedback"><button class="btn primary big" name="r" value="up">👍 Looks great</button></form>
+<details style="margin-top:.6rem"><summary>Something's not right</summary><form method="post" action="/c/${t}/visit/${v.id}/feedback" style="margin-top:.5rem"><input type="hidden" name="r" value="down"><label for="fbn">What should we fix?</label><textarea id="fbn" name="note" required placeholder="e.g. Missed the strip by the fence"></textarea><p class="mb0"><button class="btn">Send to ${c.get("settings").brand.name}</button></p></form></details>`}</div>` : ""}`);
   });
 
   app.post("/c/:token/request", async (c) => {
@@ -216,7 +235,7 @@ ${stripeOn(c.env) ? html`<p class="muted">You'll enter details on Stripe's secur
     const visits = await all<any>(c.env.DB, "SELECT * FROM visits WHERE customer_id = ? AND date >= ? AND status = 'scheduled' AND plan_id IS NOT NULL AND proposed = 0 ORDER BY date LIMIT 8", cu.id, addDays(seattleToday(), 1));
     const pending = await all<any>(c.env.DB, "SELECT * FROM skip_requests WHERE customer_id = ? ORDER BY id DESC LIMIT 5", cu.id);
     return customerPage(c, "Skip or pause", html`<p><a href="/c/${t}">← Back</a></p><h1>Skip a visit or pause</h1>
-${pending.length ? html`<div class="card"><h2 class="mt0">Your requests</h2>${pending.map((p) => html`<p>${p.kind === "pause" ? "Pause" : "Skip"} ${p.from_date ? niceDate(p.from_date) : ""}${p.to_date && p.to_date !== p.from_date ? ` to ${niceDate(p.to_date)}` : ""} ${statusPill(p.status)}</p>`)}</div>` : ""}
+${pending.length ? html`<div class="card"><h2 class="mt0">Your requests</h2>${pending.map((p) => html`<p>${p.kind === "pause" ? "Pause" : p.kind === "move" ? "Move" : "Skip"} ${p.from_date ? niceDate(p.from_date) : ""}${p.to_date && p.to_date !== p.from_date ? ` to ${niceDate(p.to_date)}` : ""} ${statusPill(p.status)}</p>`)}</div>` : ""}
 <div class="card"><h2 class="mt0">Skip one visit</h2>${visits.length ? html`<div class="list">${visits.map((v) => html`<form method="post" action="/c/${t}/skip" class="spread item"><span>${niceDate(v.date, { weekday: "long", month: "short", day: "numeric" })}</span><input type="hidden" name="visit_id" value="${v.id}"><button class="btn small">Ask to skip</button></form>`)}</div>` : html`<p class="muted">No upcoming plan visits.</p>`}
 <p class="muted mb0">Skipped visits aren't billed on per-visit plans.</p></div>
 <form class="card" method="post" action="/c/${t}/skip"><h2 class="mt0">Pause while you're away</h2><input type="hidden" name="kind" value="pause"><div class="form-row"><div><label>From</label><input type="date" name="from" required></div><div><label>Back on</label><input type="date" name="to" required></div></div><label>Note (optional)</label><input name="note"><p><button class="btn primary">Ask to pause</button></p></form>`);
@@ -232,7 +251,7 @@ ${pending.length ? html`<div class="card"><h2 class="mt0">Your requests</h2>${pe
       await run(c.env.DB, "INSERT INTO skip_requests (customer_id, kind, from_date, to_date, note, status) VALUES (?, 'pause', ?, ?, ?, 'waiting')", cu.id, String(f.from), String(f.to), String(f.note ?? "") || null);
     }
     await audit(c.env.DB, "skip_requested", { customerId: cu.id, who: "customer" });
-    return c.redirect(`/c/${c.req.param("token")}/skip?ok=${encodeURIComponent("Request sent. We'll confirm shortly.")}`);
+    return c.redirect(`/c/${c.req.param("token")}/${f.back === "schedule" ? "schedule" : "skip"}?ok=${encodeURIComponent("Request sent. We'll confirm shortly.")}`);
   });
 
   // --- Renew: next season's plan, accepted with the built-in signing

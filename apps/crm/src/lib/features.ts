@@ -85,7 +85,7 @@ export const FEATURES: FeatureDef[] = [
 
   // 5. Money
   { key: "invoices", group: MONEY, name: "Invoices", description: "Per visit, monthly roll-up, deposit + final. Bulk send and remind.", defaultOn: true,
-    pages: ["/invoices", "/invoices/*", "/c/:token/invoice/:id", "/c/:token/invoice/:id/*"], cards: ["money_due"], automations: ["Overdue reminders (drafted)"] },
+    pages: ["/invoices", "/invoices/*", "/c/:token/invoice/:id", "/c/:token/invoice/:id/*", "/c/:token/billing"], cards: ["money_due"], automations: ["Overdue reminders (drafted)"] },
   { key: "payments", group: MONEY, name: "Online payments (Stripe)", description: "Card and US bank payments on Stripe's page; the CRM never sees card numbers.", defaultOn: true, dependsOn: ["invoices"], needs: "Needs Stripe keys (until then: clearly marked test payments)",
     pages: ["/payments", "/payments/*", "/stripe/webhook", "/c/:token/pay/*"] },
   { key: "autopay", group: MONEY, name: "Autopay", description: "Card or bank on file, charged when he approves each visit or monthly invoice. Failures alert him and send a retry link.", defaultOn: true, dependsOn: ["payments"],
@@ -97,6 +97,14 @@ export const FEATURES: FeatureDef[] = [
   // 6. Customer page
   { key: "customer_page", group: CPAGE, name: "Customer page", description: "Private link (no password): see, sign, pay, autopay, photos, request work, ask to skip.", defaultOn: true,
     pages: ["/c/:token", "/c/:token/visit/:id", "/c/:token/receipt/:id"] },
+  { key: "portal_schedule", group: CPAGE, name: "Customer schedule and calendar", description: "Customers see every upcoming visit on a calendar, add them to their phone calendar, and ask to move a visit (you approve).", defaultOn: true, dependsOn: ["customer_page"],
+    pages: ["/c/:token/schedule", "/c/:token/calendar.ics", "/c/:token/move"] },
+  { key: "portal_upgrades", group: CPAGE, name: "Upgrades menu", description: "Customers browse your services with a price worked out for their yard and tap to ask for one. It lands in your work requests; you send the quote.", defaultOn: true, dependsOn: ["customer_page", "requests"],
+    pages: ["/c/:token/services", "/c/:token/services/*"] },
+  { key: "portal_account", group: CPAGE, name: "Customers update their own details", description: "Phone, email, gate code, pets, parking and notes for the crew, changed by the customer on their page.", defaultOn: true, dependsOn: ["customer_page"],
+    pages: ["/c/:token/account", "/c/:token/account/*"] },
+  { key: "portal_feedback", group: CPAGE, name: "Thumbs up or down on visits", description: "After each visit the customer can say it looked great or report a problem. Problems land in your work requests.", defaultOn: true, dependsOn: ["customer_page"],
+    pages: ["/c/:token/visit/:id/feedback"] },
 
   // 7. Make it yours
   { key: "features", group: MINE, name: "Feature switches", description: "This page.", defaultOn: true, locked: true, pages: ["/settings/features", "/settings/features/*"] },
@@ -113,7 +121,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "chemical_log", group: LATER, name: "Chemical application log", description: "Only if he sprays or fertilizes. Product, rate, area, weather, date and WSDA license # per application.", defaultOn: false, needs: "Washington requires a WSDA license to apply pesticides commercially",
     pages: ["/chemicals", "/chemicals/*"] },
   { key: "irrigation", group: LATER, name: "Irrigation start-up / blow-out", description: "Twice-a-year batch scheduling for customers with sprinklers.", defaultOn: false, pages: ["/irrigation", "/irrigation/*"] },
-  { key: "reviews", group: LATER, name: "Review requests, referral tracking", description: "Asks for a review after a job is paid; tracks who referred whom.", defaultOn: false, dependsOn: ["invoices"], pages: ["/referrals", "/referrals/*"] },
+  { key: "reviews", group: LATER, name: "Review requests, referral tracking", description: "Asks for a review after a job is paid; tracks who referred whom.", defaultOn: false, dependsOn: ["invoices"], pages: ["/referrals", "/referrals/*", "/c/:token/refer"] },
   { key: "equipment", group: LATER, name: "Equipment log", description: "Mower, blade and oil hours with service reminders.", defaultOn: false, pages: ["/equipment", "/equipment/*"] },
   { key: "inventory", group: LATER, name: "Materials inventory", description: "Only worth it with a shop or yard.", defaultOn: false, pages: ["/inventory", "/inventory/*"] },
   { key: "staff", group: LATER, name: "Staff logins and timesheets", description: "For when he hires: a crew member sees their own day, never prices.", defaultOn: false, pages: ["/settings/staff", "/settings/staff/*", "/crew", "/crew/*"] },
@@ -130,7 +138,7 @@ export const FEATURE = Object.fromEntries(FEATURES.map((f) => [f.key, f])) as Re
 export const PRESETS: Record<string, { name: string; on: string[] }> = {
   starting: {
     name: "Just starting",
-    on: ["service_plans", "flat_monthly", "skips", "route_days", "plan_week", "rain_check", "time_learning", "map_measuring", "photos", "quotes", "signing", "requests", "jobs", "materials", "invoices", "payments", "autopay", "wa_tax", "customer_page", "customize", "brand", "backups"],
+    on: ["service_plans", "flat_monthly", "skips", "route_days", "plan_week", "rain_check", "time_learning", "map_measuring", "photos", "quotes", "signing", "requests", "jobs", "materials", "invoices", "payments", "autopay", "wa_tax", "customer_page", "portal_schedule", "portal_upgrades", "portal_account", "portal_feedback", "customize", "brand", "backups"],
   },
   everything: { name: "Everything", on: FEATURES.map((f) => f.key) },
 };
